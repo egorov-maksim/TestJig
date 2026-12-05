@@ -14,13 +14,12 @@ APPROVAL_COLUMNS = [
 
 
 def ifs_report(row):
-    """Every non-empty parameter of the test, in file order, with no blank lines.
+    """Every non-empty parameter of the test, in file order, one per line.
 
-    Each parameter is the padded label and colon, then its value on the next line,
-    as in the legacy report.
+    Each line is the padded label, a colon and the value: ``Battery voltage : 16.35``.
     """
     return "\n".join(
-        f"{name.ljust(LABEL_WIDTH)}:\n{value}"
+        f"{name.ljust(LABEL_WIDTH)}: {value}"
         for name, value in models.fields(row)
         if value != ""
     )

@@ -108,14 +108,15 @@ def test_ifs_report_has_all_parameters_and_no_blank_lines(cfg):
     conn = models.connect(cfg["database"])
     row = conn.execute("SELECT * FROM tests WHERE serial_no='W34222' AND test_timestamp='2026-12-04T00:52:10'").fetchone()
     text = report.ifs_report(row)
-    assert text.startswith("Product                         :\neBird Wing\nSerialNo                        :\nW34222\n")
+    assert text.startswith("Product                         : eBird Wing\nSerialNo                        : W34222\n")
     assert "\n\n" not in text and not text.endswith("\n")
     for label in ("MAC Address", "Firmware version", "offsets at 15 [deg]", "Charge current [mA]",
                   "Return voltage", "Environmental Sensors Approved", "CompilerInfo",
                   "Test system - Hardware version"):
-        assert f"\n{label.ljust(32)}:\n" in text, label
+        assert f"\n{label.ljust(32)}: " in text, label
     assert "Free" not in text
-    assert all(l.index(":") == 32 for l in text.splitlines()[::2])  # label lines are 32 wide
+    assert all(l[32:34] == ": " for l in text.splitlines())  # one parameter per line, labels 32 wide
+    assert "Battery voltage                 : 16.12" in text
 
 
 def test_ifs_report_skips_empty_values(cfg):
