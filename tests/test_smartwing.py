@@ -307,3 +307,67 @@ def test_limits_follow_config(cfg):
     cfg["warnings"] = resolve_warnings({"humidity_above": 70, "return_voltage": None})
     html = client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
     assert "Humidity 66%" not in html and "Low return voltage" not in html
+
+
+# ---- failure/replacement warnings on the pages ------------------------------
+
+def _add(cfg, serial, ts, bat=16.4, ret=16.4, ip="10.31.146.130"):
+    conn = models.init_db(cfg["database"])
+    rec = _rec(serial, ts, "0005BE0001000001", ip=ip)
+    rec.update(battery_voltage=bat, return_voltage=ret, firmware_version="1.05.06", humidity=40)
+    models.insert_test(conn, rec)
+    conn.commit()
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? AND test_timestamp=? AND source_ip=?",
+                        (serial, ts, ip)).fetchone()[0]
+
+
+def _box(html):
+    """Text of the warning box on a detail page ('' when there is none)."""
+    m = re.search(r'class="warning-box.*?<div class="row g-3">', html, re.S)
+    return m.group(0) if m else ""
+
+
+def test_tests_for_serials_groups_and_orders(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    got = models.tests_for_serials(conn, ["W28378", "W22496", "NOPE"])
+    assert set(got) == {"W28378", "W22496"}
+    assert [r["test_timestamp"][11:16] for r in got["W28378"]] == ["04:39", "04:42", "07:02"]
+    assert len(got["W22496"]) == 3
+    assert models.tests_for_serials(conn, []) == {}
+    stubs = models.all_test_stubs(conn)
+    assert len(stubs) == 22 and set(stubs[0].keys()) == {"id", "serial_no", "test_timestamp"}
+
+
+def test_detail_shows_frequent_warning(cfg):
+    sync.sync_all(cfg)
+    first = _add(cfg, "WFREQ", "2026-11-01T10:00:00")
+    _add(cfg, "WFREQ", "2026-11-11T10:00:00")
+    last = _add(cfg, "WFREQ", "2026-11-21T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    msg = "This wing has had 3 failures/replacements in the last 90 days."
+    assert msg in _box(c.get(f"/test/{last}").get_data(as_text=True))
+    assert _box(c.get(f"/test/{first}").get_data(as_text=True)) == ""
+
+
+def test_detail_shows_same_issue_warning(cfg):
+    sync.sync_all(cfg)
+    a = _add(cfg, "WSAME", "2026-12-01T10:00:00", bat=13.0)
+    b = _add(cfg, "WSAME", "2026-12-10T10:00:00", bat=13.0)
+    c = create_app(cfg, start_scheduler=False).test_client()
+    box = _box(c.get(f"/test/{b}").get_data(as_text=True))
+    assert ("Same issue as before: low battery voltage was also recorded in "
+            "failure/replacement #1 (2026-12-01).") in box
+    assert "Same issue as before" not in _box(c.get(f"/test/{a}").get_data(as_text=True))
+
+
+def test_list_marker_includes_new_warnings_and_ifs_text_is_clean(cfg):
+    sync.sync_all(cfg)
+    for d in ("2026-11-01", "2026-11-11", "2026-11-21"):
+        last = _add(cfg, "WFREQ", f"{d}T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    index = c.get("/", query_string={"q": "WFREQ"}).get_data(as_text=True)
+    assert "3 failures/replacements in the last 90 days" in index and "warn-marker" in index
+    html = c.get(f"/test/{last}").get_data(as_text=True)
+    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
+    assert "failures/replacements" not in ifs

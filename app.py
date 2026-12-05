@@ -8,6 +8,7 @@ from datetime import datetime
 from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 
 import alerts
+import episodes
 import models
 import report
 import sync
@@ -24,6 +25,27 @@ def create_app(config=None, start_scheduler=True):
     models.init_db(cfg["database"]).close()
     jig_names = {j["host"]: j["name"] for j in cfg["jigs"]}
     warning_settings = resolve_warnings(cfg.get("warnings"))
+    gap_hours = cfg.get("failure_gap_hours", 12)
+
+    def analysis_for(serial):
+        """Failures/replacements of one wing, worked out once per request."""
+        cache = g.setdefault("analyses", {})
+        if serial not in cache:
+            tests = models.tests_for_serials(db(), [serial]).get(serial, [])
+            cache[serial] = episodes.analyze(tests, warning_settings, gap_hours)
+        return cache[serial]
+
+    def preload(serials):
+        """Fill the cache for many wings with a single query (for the list page)."""
+        cache = g.setdefault("analyses", {})
+        wanted = [s for s in dict.fromkeys(serials) if s not in cache]
+        by_serial = models.tests_for_serials(db(), wanted)
+        for serial in wanted:
+            cache[serial] = episodes.analyze(by_serial.get(serial, []), warning_settings, gap_hours)
+
+    def warnings_for(row):
+        context = analysis_for(row["serial_no"]).context.get(row["id"])
+        return alerts.evaluate(row, warning_settings, context)
 
     def db():
         if "db" not in g:
@@ -52,7 +74,8 @@ def create_app(config=None, start_scheduler=True):
             "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
             "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
             "interval": cfg["sync_interval_seconds"],
-            "warnings_for": lambda row: alerts.evaluate(row, warning_settings),
+            "warnings_for": warnings_for,
+            "analysis_for": analysis_for,
             "worst_level": alerts.worst_level,
         }
 
@@ -61,6 +84,7 @@ def create_app(config=None, start_scheduler=True):
         q = request.args.get("q", "").strip()
         page = max(request.args.get("page", 1, type=int), 1)
         rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+        preload([r["serial_no"] for r in rows])
         return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more)
 
     @app.route("/test/<int:test_id>")
