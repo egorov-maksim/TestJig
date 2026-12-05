@@ -125,6 +125,11 @@ def list_tests(conn, q="", limit=100, offset=0):
     return rows[:limit], len(rows) > limit
 
 
+def latest_id(conn):
+    """Highest test id (0 when empty): changes whenever a new test is imported."""
+    return conn.execute("SELECT COALESCE(MAX(id), 0) FROM tests").fetchone()[0]
+
+
 def tests_for_serials(conn, serials):
     """All tests of the given serials, oldest first: ``{serial: [row, ...]}`` (unknown serials absent)."""
     found = {}

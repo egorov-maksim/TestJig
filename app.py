@@ -98,7 +98,13 @@ def create_app(config=None, start_scheduler=True):
         page = max(request.args.get("page", 1, type=int), 1)
         rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
         preload([r["serial_no"] for r in rows])
-        return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more)
+        return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more,
+                               latest_id=models.latest_id(db()))
+
+    @app.get("/api/latest")
+    def api_latest():
+        """Polled by the list page so new tests appear without pressing Sync now."""
+        return {"id": models.latest_id(db())}
 
     @app.route("/wings")
     def wings():
@@ -167,7 +173,11 @@ if __name__ == "__main__":
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(message)s")
-    application = create_app()
+    try:
+        application = create_app()
+    except Exception:
+        logging.exception("SmartWing failed to start")
+        raise
     cfg = application.config["SW"]
     if not cfg["jigs"]:
         logging.warning("No jigs configured (config.json missing?). Showing stored data only.")
