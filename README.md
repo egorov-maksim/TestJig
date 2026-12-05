@@ -48,16 +48,22 @@ seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` 
 
 - **Home**: all tests from both jigs in one list, newest first.
 - **Search**: any part of the serial (`W39457` or `39457`) across all history.
-- **Detail**: click a serial. **COPY FOR IFS** copies the legacy report layout;
-  **Copy full report** includes every field in the source record. The history panel
-  lists every test of that wing; click one to open it.
+- **Detail**: click a serial. **COPY FOR IFS** copies every parameter of that test
+  (label and colon, value on the next line, no blank lines between). Empty parameters
+  are left out. The history panel lists every test of that wing; click one to open it.
 - **Sync now** fetches immediately. The footer shows when each jig last synced, or why it failed.
 
 ## PASS / FAIL
 
-A test shows PASS only when all four approval flags are 1 (Communication, Calibration,
-Power and battery, Environmental Sensors). To change this, edit `REQUIRED_APPROVALS`
-in `report.py`. The legacy report fields and their order are `LEGACY_FIELDS` in the same file.
+Set `pass_requires` in `config.json` to the approval flags that must all be 1 for a PASS.
+The default is all four. Allowed names: `communication_approved`, `calibration_approved`,
+`power_approved`, `environmental_approved`. For example, to ignore the environmental sensors:
+
+```json
+"pass_requires": ["communication_approved", "calibration_approved", "power_approved"]
+```
+
+Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 
 ## Configuration (`config.json`)
 
@@ -67,6 +73,7 @@ in `report.py`. The legacy report fields and their order are `LEGACY_FIELDS` in 
 | `sync_interval_seconds` | `120` | Background sync period |
 | `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
+| `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
 | `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |
 | `database` | `smartwing.db` | SQLite file |
 

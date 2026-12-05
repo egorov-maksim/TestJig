@@ -1,26 +1,11 @@
-"""Legacy report text (what technicians paste into the IFS work order) and PASS/FAIL."""
+"""Report text for pasting into IFS, and PASS/FAIL."""
 import models
 
 LABEL_WIDTH = 32
 
-# The fields and order of the legacy macro's output, as given in the project spec.
-LEGACY_FIELDS = [
-    "Product",
-    "SerialNo",
-    "Timestamp",
-    "Firmware version",
-    "LQI",
-    "Calibration Approved",
-    "Power and battery Approved",
-    "Battery capacity",
-    "Battery voltage",
-    "Environmental Sensors Approved",
-    "Humidity",
-    "Temperature",
-]
-
-# A test PASSes only if every one of these is 1 (when the file has the column).
-REQUIRED_APPROVALS = [
+# Approval columns a test may be required to pass. Which ones actually count is
+# set by "pass_requires" in config.json (default: all of them).
+APPROVAL_COLUMNS = [
     "communication_approved",
     "calibration_approved",
     "power_approved",
@@ -28,21 +13,22 @@ REQUIRED_APPROVALS = [
 ]
 
 
-def _block(label, value):
-    return f"{label.ljust(LABEL_WIDTH)}:\n{value}"
+def ifs_report(row):
+    """Every non-empty parameter of the test, in file order, with no blank lines.
+
+    Each parameter is the padded label and colon, then its value on the next line,
+    as in the legacy report.
+    """
+    return "\n".join(
+        f"{name.ljust(LABEL_WIDTH)}:\n{value}"
+        for name, value in models.fields(row)
+        if value != ""
+    )
 
 
-def legacy_report(row):
-    """The report in the legacy layout: padded label, colon, value on the next line."""
-    data = dict(models.fields(row))
-    return "\n\n".join(_block(name, data.get(name, "")) for name in LEGACY_FIELDS)
-
-
-def full_report(row):
-    """Every non-empty field of the source record, in file order, same layout."""
-    return "\n\n".join(_block(n, v) for n, v in models.fields(row) if v != "")
-
-
-def is_pass(row):
-    vals = [row[c] for c in REQUIRED_APPROVALS if row[c] is not None]
+def is_pass(row, required=APPROVAL_COLUMNS):
+    """PASS when every column in ``required`` is 1. None if no rule is configured."""
+    if not required:
+        return None
+    vals = [row[c] for c in required if row[c] is not None]
     return bool(vals) and all(v == 1 for v in vals)

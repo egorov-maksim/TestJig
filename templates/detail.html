@@ -12,18 +12,9 @@
 <div class="row g-3">
   <div class="col-lg-7">
     <div class="d-flex gap-2 mb-2">
-      <button class="btn btn-primary btn-lg copy-btn" data-source="legacy-report">COPY FOR IFS</button>
-      <button class="btn btn-outline-secondary copy-btn" data-source="full-report">Copy full report</button>
+      <button class="btn btn-primary btn-lg copy-btn" data-source="ifs-report">COPY FOR IFS</button>
     </div>
-    <pre id="legacy-report" class="report">{{ legacy }}</pre>
-    <textarea id="full-report" class="d-none" readonly>{{ full }}</textarea>
-
-    <details class="mt-3">
-      <summary class="text-muted">All fields in the source record</summary>
-      <table class="table table-sm mt-2">
-        {% for name, value in fields %}<tr><th class="fw-normal text-muted">{{ name }}</th><td>{{ value }}</td></tr>{% endfor %}
-      </table>
-    </details>
+    <pre id="ifs-report" class="report">{{ ifs }}</pre>
   </div>
 
   <div class="col-lg-5">

@@ -5,6 +5,7 @@
   "port": 5000,
   "remote_dir": "/PALM/Files/Activity",
   "file_pattern": "Activity_Test_*.txt",
+  "pass_requires": ["communication_approved", "calibration_approved", "power_approved", "environmental_approved"],
   "jigs": [
     {"name": "Jig 1", "host": "10.31.146.130", "username": "CHANGE_ME", "password": "CHANGE_ME"},
     {"name": "Jig 2", "host": "10.31.146.132", "username": "CHANGE_ME", "password": "CHANGE_ME"}

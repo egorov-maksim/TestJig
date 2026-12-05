@@ -46,7 +46,7 @@ def create_app(config=None, start_scheduler=True):
         return {
             "jig_names": jig_names,
             "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
-            "is_pass": report.is_pass,
+            "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
             "interval": cfg["sync_interval_seconds"],
         }
 
@@ -65,10 +65,8 @@ def create_app(config=None, start_scheduler=True):
         return render_template(
             "detail.html",
             row=row,
-            fields=[(n, v) for n, v in models.fields(row) if v != ""],
             history=models.history(db(), row["serial_no"]),
-            legacy=report.legacy_report(row),
-            full=report.full_report(row),
+            ifs=report.ifs_report(row),
         )
 
     @app.post("/sync")

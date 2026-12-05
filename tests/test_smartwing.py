@@ -103,26 +103,26 @@ def test_one_unreachable_jig_does_not_block_the_other(cfg, jig_dirs):
 
 # ---- report ---------------------------------------------------------------
 
-def test_legacy_report_matches_spec_layout(cfg):
+def test_ifs_report_has_all_parameters_and_no_blank_lines(cfg):
     sync.sync_all(cfg)
     conn = models.connect(cfg["database"])
     row = conn.execute("SELECT * FROM tests WHERE serial_no='W34222' AND test_timestamp='2026-12-04T00:52:10'").fetchone()
-    text = report.legacy_report(row)
-    assert text.startswith("Product                         :\neBird Wing\n\nSerialNo                        :\nW34222\n\n")
-    assert "Environmental Sensors Approved  :\n1\n" in text
-    assert text.endswith("Temperature                     :\n25")
-    # exactly the 12 spec fields, 32-wide labels
-    assert text.count(":\n") == 12
-    assert all(l.index(":") == 32 for l in text.splitlines() if l.endswith(":"))
+    text = report.ifs_report(row)
+    assert text.startswith("Product                         :\neBird Wing\nSerialNo                        :\nW34222\n")
+    assert "\n\n" not in text and not text.endswith("\n")
+    for label in ("MAC Address", "Firmware version", "offsets at 15 [deg]", "Charge current [mA]",
+                  "Return voltage", "Environmental Sensors Approved", "CompilerInfo",
+                  "Test system - Hardware version"):
+        assert f"\n{label.ljust(32)}:\n" in text, label
+    assert "Free" not in text
+    assert all(l.index(":") == 32 for l in text.splitlines()[::2])  # label lines are 32 wide
 
 
-def test_full_report_has_all_nonempty_fields(cfg):
+def test_ifs_report_skips_empty_values(cfg):
     sync.sync_all(cfg)
     conn = models.connect(cfg["database"])
     row = conn.execute("SELECT * FROM tests WHERE serial_no='W34505'").fetchone()
-    full = report.full_report(row)
-    assert "MAC Address" in full and "offsets at 15 [deg]" in full and "CompilerInfo" in full
-    assert "Charge current [mA]" not in full  # empty in this record
+    assert "Charge current [mA]" not in report.ifs_report(row)  # blank in this record
 
 
 def test_pass_fail_from_approvals(cfg):
@@ -132,6 +132,33 @@ def test_pass_fail_from_approvals(cfg):
     assert report.is_pass(get("W34222", "2026-12-04T00:52:10")) is True
     assert report.is_pass(get("W34505", "2026-12-04T00:44:16")) is False  # environmental = 0
     assert report.is_pass(get("W26738", "2026-12-03T16:16:24")) is False  # power = 0
+
+
+def test_pass_rule_is_configurable(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    row = conn.execute("SELECT * FROM tests WHERE serial_no='W34505'").fetchone()  # environmental = 0
+    assert report.is_pass(row) is False
+    assert report.is_pass(row, ["communication_approved", "calibration_approved", "power_approved"]) is True
+    assert report.is_pass(row, []) is None
+
+
+def test_badges_follow_config_and_can_be_hidden(cfg):
+    cfg["pass_requires"] = ["calibration_approved"]
+    html = client(cfg).get("/").get_data(as_text=True)
+    assert "FAIL" not in html or "badge text-bg-danger" in html
+    cfg["pass_requires"] = []
+    html = client(cfg).get("/").get_data(as_text=True)
+    assert "PASS" not in html and "FAIL" not in html
+
+
+def test_bad_pass_requires_is_rejected(tmp_path):
+    import json, pytest
+    from config import load_config
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"pass_requires": ["nonsense"]}))
+    with pytest.raises(ValueError):
+        load_config(p)
 
 
 # ---- web ------------------------------------------------------------------
@@ -164,7 +191,7 @@ def test_detail_page_has_copy_button_report_and_history(cfg):
     conn = models.connect(cfg["database"])
     tid = conn.execute("SELECT id FROM tests WHERE serial_no='W28378' ORDER BY test_timestamp LIMIT 1").fetchone()[0]
     html = c.get(f"/test/{tid}").get_data(as_text=True)
-    assert "COPY FOR IFS" in html and "History for W28378" in html
+    assert "COPY FOR IFS" in html and "History for W28378" in html and "Copy full report" not in html
     assert html.count("/test/") >= 3
     assert c.get("/test/99999").status_code == 404
 
