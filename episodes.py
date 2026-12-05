@@ -22,12 +22,13 @@ class Episode(NamedTuple):
     last: object             # the last test (row)
     gap_days: "int | None"   # calendar days since the previous failure/replacement ended
     issues: frozenset        # voltage codes that raised a warning in any of its tests
+    red_issues: frozenset    # the same, counting only red-level warnings
 
 
 class Analysis(NamedTuple):
     episodes: list           # oldest first
     count: int
-    span_days: int           # first start to last start
+    span_days: "int | None"  # first start to last start (None if the dates cannot be read)
     avg_interval_days: "int | None"
     context: dict            # test id -> {"failures_in_window": int, "repeat_issues": [(code, number, date)]}
 
@@ -78,21 +79,23 @@ def analyze(tests, settings, gap_hours):
     """Failures/replacements of ONE wing. ``settings`` is ``config.resolve_warnings()``."""
     episodes = []
     for run in _groups(tests, gap_hours):
-        issues = frozenset(
-            w.code for row in run for w in alerts.evaluate(row, settings) if w.code in VOLTAGE_CODES
-        )
+        found = [w for row in run for w in alerts.evaluate(row, settings) if w.code in VOLTAGE_CODES]
+        issues = frozenset(w.code for w in found)
+        red_issues = frozenset(w.code for w in found if w.level == alerts.RED)
         gap = _day_gap(run[0]["test_timestamp"], episodes[-1].end) if episodes else None
         episodes.append(Episode(len(episodes) + 1, run, run[0]["test_timestamp"], run[-1]["test_timestamp"],
-                                run[-1], gap, issues))
+                                run[-1], gap, issues, red_issues))
 
     window_days = (settings["frequent_failures"] or {"days": 90})["days"]
     context = {}
     for ep in episodes:
-        distances = [_day_gap(ep.start, other.start) for other in episodes[: ep.number]]
-        in_window = sum(1 for d in distances if d is None or d <= window_days)  # unreadable dates count
+        distances = [_day_gap(ep.start, other.start) for other in episodes[: ep.number - 1]]
+        in_window = 1 + sum(1 for d in distances if d is not None and d <= window_days)  # itself + earlier ones in range
+        red_only = settings.get("repeat_issue") == "red"
+        basis = (lambda e: e.red_issues) if red_only else (lambda e: e.issues)
         repeats = []
-        for code in sorted(ep.issues):
-            earlier = next((o for o in reversed(episodes[: ep.number - 1]) if code in o.issues), None)
+        for code in sorted(basis(ep)):
+            earlier = next((o for o in reversed(episodes[: ep.number - 1]) if code in basis(o)), None)
             if earlier is not None:
                 repeats.append((code, earlier.number, (earlier.start or "")[:10]))
         for row in ep.tests:
@@ -100,7 +103,9 @@ def analyze(tests, settings, gap_hours):
 
     starts = [e.start for e in episodes]
     span = _day_gap(starts[-1], starts[0]) if starts else 0
-    return Analysis(episodes, len(episodes), span or 0, _average_interval(starts), context)
+    if span is None and len(starts) < 2:
+        span = 0
+    return Analysis(episodes, len(episodes), span, _average_interval(starts), context)
 
 
 def summarize_wings(rows, gap_hours):

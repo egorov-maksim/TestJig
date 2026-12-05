@@ -5,7 +5,7 @@
     <span class="fw-semibold">Failures/replacements and voltage history</span>
     <span class="text-muted ms-2">
       {% if an.count == 1 %}1 failure/replacement ({{ history|length }} tests)
-      {% else %}{{ an.count }} failures/replacements in {{ an.span_days }} days, every ~{{ an.avg_interval_days }} days on average{% endif %}
+      {% else %}{{ an.count }} failures/replacements{% if an.span_days is not none %}{% if an.span_days == 0 %} on the same day{% else %} in {{ an.span_days|days }}{% endif %}{% endif %}{% if an.avg_interval_days %}, every ~{{ an.avg_interval_days|days }} on average{% endif %}{% endif %}
     </span>
   </summary>
   <div class="card-body">
@@ -19,7 +19,7 @@
           <td>{{ ep.start|day }}{% if ep.end|day != ep.start|day %} – {{ ep.end|day }}{% endif %}</td>
           <td>{{ ep.tests|length }}</td>
           <td>{% include "_badge.html" %}</td>
-          <td class="text-muted">{% if ep.gap_days is none %}first seen{% else %}{{ ep.gap_days }} days{% endif %}</td>
+          <td class="text-muted">{% if ep.number == 1 %}first seen{% elif ep.gap_days is none %}–{% else %}{{ ep.gap_days|gap }}{% endif %}</td>
           <td>{% for code in ep.issues|sort %}{{ 'Battery voltage' if code == 'battery_voltage' else 'Return voltage' }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
         </tr>
       {% endfor %}

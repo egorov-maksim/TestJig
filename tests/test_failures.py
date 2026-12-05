@@ -206,3 +206,54 @@ def test_timezone_aware_timestamps_do_not_crash():
     a = episodes.analyze(rows, SET, 12)
     assert sum(len(e.tests) for e in a.episodes) == 3
     assert episodes.summarize_wings(rows, 12)[0]["count"] >= 1
+
+
+# ---- deferred review items ----------------------------------------------------
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_numbers_rejected(tmp_path, literal):
+    p = tmp_path / "c.json"
+    p.write_text('{"failure_gap_hours": %s}' % literal)
+    with pytest.raises(ValueError):
+        load_config(p)
+    for bad in ({"humidity_above": float(literal)}, {"battery_voltage": {"amber_below": float(literal)}}):
+        with pytest.raises(ValueError):
+            resolve_warnings(bad)
+
+
+def test_repeat_issue_red_mode_setting():
+    assert resolve_warnings({"repeat_issue": "red"})["repeat_issue"] == "red"
+    assert resolve_warnings(resolve_warnings({"repeat_issue": "red"}))["repeat_issue"] == "red"
+    for bad in ("blue", "any", 1):
+        with pytest.raises(ValueError):
+            resolve_warnings({"repeat_issue": bad})
+
+
+def test_repeat_issue_red_mode_counts_only_red_issues():
+    amber = [t(1, "2026-12-01T10:00:00", bat=14.0), t(2, "2026-12-10T10:00:00", bat=14.0)]
+    red = [t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-10T10:00:00", bat=13.0)]
+    red_only = resolve_warnings({"repeat_issue": "red"})
+    assert episodes.analyze(amber, SET, 12).context[2]["repeat_issues"] == [("battery_voltage", 1, "2026-12-01")]
+    assert episodes.analyze(amber, red_only, 12).context[2]["repeat_issues"] == []
+    assert episodes.analyze(red, red_only, 12).context[2]["repeat_issues"] == [("battery_voltage", 1, "2026-12-01")]
+    mixed = [t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-10T10:00:00", bat=14.0)]
+    assert episodes.analyze(mixed, red_only, 12).context[2]["repeat_issues"] == []  # this one is only amber
+
+
+def test_unreadable_dates_do_not_inflate_the_window_or_the_summary():
+    rows = [t(1, "2026-12-01T10:00:00"), t(2, "garbage"), t(3, "garbage2")]
+    a = episodes.analyze(rows, SET, 12)
+    assert a.context[3]["failures_in_window"] == 1          # only itself: its date can't be placed
+    unreadable = episodes.analyze([t(1, "garbage"), t(2, "garbage2")], SET, 12)
+    assert unreadable.count == 2 and unreadable.span_days is None and unreadable.avg_interval_days is None
+
+
+def test_chart_labels_thin_out_when_crowded():
+    def many(n):
+        return [t(i, f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}T10:00:00") for i in range(n)]
+    three = chart([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-09T10:00:00"), t(3, "2026-12-20T10:00:00")])
+    assert ">#1 2026-12-01<" in three                          # roomy: number and date
+    ten = chart(many(10))
+    assert "#1 2026-" not in ten and ">#1<" in ten            # crowded: number only (date stays in the tooltip)
+    assert "2026-01-02" in ten
+    assert chart(many(40)).count('class="ep-label"') < 40      # very crowded: not every label is drawn

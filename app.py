@@ -25,6 +25,8 @@ def create_app(config=None, start_scheduler=True):
     app.config["SW"] = cfg
     models.init_db(cfg["database"]).close()
     jig_names = {j["host"]: j["name"] for j in cfg["jigs"]}
+    # load_config already resolved these; resolving again is deliberate so a config dict handed
+    # straight to create_app (tests, scripts) gets the same defaults and validation.
     warning_settings = resolve_warnings(cfg.get("warnings"))
     gap_hours = cfg.get("failure_gap_hours", 12)
 
@@ -63,6 +65,14 @@ def create_app(config=None, start_scheduler=True):
     def hhmm(ts):
         return ts[11:16] if ts and len(ts) >= 16 else ts
 
+    @app.template_filter("days")
+    def days(n):
+        return "1 day" if n == 1 else f"{n} days"
+
+    @app.template_filter("gap")
+    def gap(n):
+        return "same day" if n == 0 else days(n)
+
     @app.template_filter("day")
     def day(ts):
         return ts[:10] if ts else ""
@@ -93,14 +103,16 @@ def create_app(config=None, start_scheduler=True):
     @app.route("/wings")
     def wings():
         """Wings ranked by how many failures/replacements they have had."""
-        minimum = request.args.get("min", 2, type=int)
-        if minimum < 1:
-            minimum = 2
+        minimum = max(request.args.get("min", 2, type=int), 1)  # not a number: 2; below 1: 1
+        page = max(request.args.get("page", 1, type=int), 1)
         found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), gap_hours)
                  if w["count"] >= minimum]
         found.sort(key=lambda w: (w["count"], w["last"]), reverse=True)
+        has_more = len(found) > page * PAGE_SIZE
+        found = found[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         last_rows = models.tests_by_ids(db(), [w["last_id"] for w in found])
-        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum)
+        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
+                               page=page, has_more=has_more)
 
     @app.route("/test/<int:test_id>")
     def detail(test_id):

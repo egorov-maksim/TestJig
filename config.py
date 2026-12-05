@@ -5,6 +5,7 @@ Copy ``config.example.json`` to ``config.json`` and edit it. Set the
 ``SMARTWING_CONFIG`` environment variable to use a file elsewhere.
 """
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -39,6 +40,7 @@ DEFAULTS = {
         # Amber when this many failures/replacements happen within this many days.
         "frequent_failures": {"count": 3, "days": 90},
         # Amber when the same voltage issue happened in an earlier failure/replacement.
+        # true = any level; "red" = only red-level issues count; false/null = off.
         "repeat_issue": True,
     },
 }
@@ -50,7 +52,7 @@ def _number(value, where):
     """A number, or None to switch the rule/level off (false counts as off too)."""
     if value is None or value is False:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"config.json warnings.{where} must be a number or null, got {value!r}")
     return value
 
@@ -115,8 +117,8 @@ def resolve_warnings(user):
     ri = user.get("repeat_issue", defaults["repeat_issue"])
     if ri is None:
         ri = False  # null turns it off, like the other warnings
-    if not isinstance(ri, bool):
-        raise ValueError(f"config.json warnings.repeat_issue must be true or false, got {ri!r}")
+    if ri != "red" and not isinstance(ri, bool):
+        raise ValueError(f'config.json warnings.repeat_issue must be true, false or "red", got {ri!r}')
     out["repeat_issue"] = ri
     return out
 
@@ -132,7 +134,7 @@ def load_config(path=None):
     cfg["database"] = str(db)
     cfg["warnings"] = resolve_warnings(cfg.get("warnings") if path.exists() else None)
     gap = cfg["failure_gap_hours"]
-    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or gap <= 0:
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not math.isfinite(gap) or gap <= 0:
         raise ValueError(f"config.json failure_gap_hours must be a number above 0, got {gap!r}")
     valid = {"communication_approved", "calibration_approved", "power_approved", "environmental_approved"}
     bad = [c for c in cfg["pass_requires"] if c not in valid]

@@ -126,11 +126,13 @@ Two extra warnings use this:
 | This wing has had N failures/replacements in the last D days | amber | N is at least `count` within `days` | `frequent_failures` (`{"count": 3, "days": 90}`) |
 | Same issue as before: low battery/return voltage was also recorded in failure/replacement #k | amber | the same voltage issue happened in an earlier failure/replacement | `repeat_issue` (`true`) |
 
-Both are `warnings` settings; `null` (or `false`) turns them off.
+Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue` can also be
+`"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
+is quieter because the default amber limit of 15 V flags most return voltages.
 
 The **Repeat wings** page (top bar) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;
-use `/wings?min=3` for a higher cut-off. Only tests seen on the two jigs are counted.
+use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only tests seen on the two jigs are counted.
 
 ## Configuration (`config.json`)
 

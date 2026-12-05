@@ -452,3 +452,57 @@ def test_history_is_a_collapsed_panel_below_the_report(cfg):
     assert " open" not in tag                                                  # collapsed by default
     summary = re.search(r"<summary.*?</summary>", html, re.S).group(0)
     assert "2 failures/replacements" in summary                                # headline visible when collapsed
+
+
+# ---- deferred review items (pages) ------------------------------------------------
+
+def _page(cfg, tid):
+    return create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+
+
+def test_day_wording_singular_and_same_day(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WSD", "2026-12-01T00:00:00")
+    sd = _add(cfg, "WSD", "2026-12-01T12:30:00")
+    html = _page(cfg, sd)
+    assert "2 failures/replacements on the same day" in html and "same day" in html.split("failure-table")[1]
+    assert "0 days" not in html and "every ~0" not in html
+    _add(cfg, "WONE", "2026-12-01T10:00:00")
+    one = _add(cfg, "WONE", "2026-12-02T10:00:00")
+    html = _page(cfg, one)
+    assert "in 1 day, every ~1 day on average" in html and "1 days" not in html
+
+
+def test_unreadable_timestamps_show_clean_summary(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WBAD", "garbage-1")
+    bad = _add(cfg, "WBAD", "garbage-2")
+    html = _page(cfg, bad)
+    assert "2 failures/replacements" in html
+    assert "None" not in html and "in 0 days" not in html
+
+
+def test_marker_order_and_no_duplicate_header_marker(cfg):
+    sync.sync_all(cfg)
+    tid = _id(cfg, "W26738", "2026-12-04T22:35:46")
+    html = _page(cfg, tid)
+    assert "warn-marker" not in html.split('class="row g-3"')[0]            # header: only the box, no extra sign
+    panel = html.split("History for")[1]
+    assert re.search(r'badge text-bg-[a-z]+">(PASS|FAIL)</span>\s*<span class="warn-marker', panel)  # badge, then sign
+
+
+def test_wings_paging_and_min_zero(cfg):
+    sync.sync_all(cfg)
+    for i in range(105):
+        _add(cfg, f"WPG{i:03d}", "2026-12-01T10:00:00")
+        _add(cfg, f"WPG{i:03d}", "2026-12-05T10:00:00")
+    _add(cfg, "WSINGLE", "2026-12-01T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    p1 = c.get("/wings").get_data(as_text=True)
+    p2 = c.get("/wings?page=2").get_data(as_text=True)
+    assert p1.count('class="fw-semibold"') == 100 and "Next →" in p1 and "Previous" not in p1
+    assert "page=2" in p1 and "← Previous" in p2 and "Next →" not in p2
+    assert p2.count('class="fw-semibold"') == 6                              # 105 + W26738 = 106 repeat wings
+    assert "WSINGLE" not in p1 + p2
+    assert "WSINGLE" in c.get("/wings?min=0").get_data(as_text=True) or "WSINGLE" in c.get("/wings?min=0&page=2").get_data(as_text=True)
+    assert "WSINGLE" not in c.get("/wings?min=abc").get_data(as_text=True) + c.get("/wings?min=abc&page=2").get_data(as_text=True)

@@ -57,7 +57,7 @@ def voltage_chart(analysis, settings):
                    f'<title>{level} limit {value:g} V</title></line>')
     out.append(f'<text class="legend" x="{LEFT}" y="16">● battery voltage    ○ return voltage    (V)</text>')
 
-    index = 0
+    index, labels = 0, []
     for ep in analysis.episodes:
         first = index
         for label, column in SERIES:
@@ -75,10 +75,18 @@ def voltage_chart(analysis, settings):
                 out.append(f'<circle class="{classes}" cx="{x(first + k):.1f}" cy="{y(value):.1f}" r="4.5">'
                            f'<title>{stamp} {label} {value:g} V</title></circle>')
         index += len(ep.tests)
-        out.append(f'<text class="ep-label" x="{(x(first) + x(index - 1)) / 2:.1f}" y="{HEIGHT - 12}" '
-                   f'text-anchor="middle">#{ep.number} {escape((ep.start or "")[:10])}</text>')
+        labels.append((ep.number, (ep.start or "")[:10], (x(first) + x(index - 1)) / 2))
         if ep.number < len(analysis.episodes):
             gx = (x(index - 1) + x(index)) / 2
             out.append(f'<line class="divider" x1="{gx:.1f}" x2="{gx:.1f}" y1="{TOP}" y2="{HEIGHT - BOTTOM + 8}"/>')
+    # Labels: number and date when there is room, just the number when crowded, every k-th when very crowded.
+    spacing = min((b[2] - a[2] for a, b in zip(labels, labels[1:])), default=plot_w)
+    full = spacing >= 100
+    every = 1 if spacing >= 34 else math.ceil(34 / spacing)
+    for k, (number, date, cx) in enumerate(labels):
+        if k % every == 0:
+            text = f"#{number} {escape(date)}" if full else f"#{number}"
+            out.append(f'<text class="ep-label" x="{cx:.1f}" y="{HEIGHT - 12}" text-anchor="middle">'
+                       f'{text}<title>{escape(date)}</title></text>')
     out.append("</svg>")
     return Markup("".join(out))

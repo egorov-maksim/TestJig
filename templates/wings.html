@@ -18,11 +18,15 @@
       <td>{{ w.count }}</td>
       <td class="text-muted">{{ w.first|day }}</td>
       <td class="text-muted">{{ w.last|day }}</td>
-      <td class="text-muted">{% if w.avg_interval_days is none %}–{% else %}~{{ w.avg_interval_days }} days{% endif %}</td>
+      <td class="text-muted">{% if w.avg_interval_days is none %}–{% elif w.avg_interval_days == 0 %}same day{% else %}~{{ w.avg_interval_days|days }}{% endif %}</td>
       <td>{% include "_badge.html" %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+<nav class="d-flex gap-2">
+  {% if page > 1 %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('wings', min=minimum, page=page-1) }}">← Previous</a>{% endif %}
+  {% if has_more %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('wings', min=minimum, page=page+1) }}">Next →</a>{% endif %}
+</nav>
 {% endif %}
 {% endblock %}
