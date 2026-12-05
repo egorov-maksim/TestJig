@@ -154,3 +154,42 @@ def test_summarize_wings():
     assert by["A"] == dict(serial_no="A", count=3, first="2026-12-01T10:00:00", last="2026-12-21T09:00:00",
                            avg_interval_days=10, last_id=4)
     assert by["B"]["count"] == 1 and by["B"]["avg_interval_days"] is None and by["B"]["last_id"] == 5
+
+
+# ---- Task 5: voltage graph -------------------------------------------------
+
+import charts  # noqa: E402
+
+
+def chart(rows, settings=SET):
+    return str(charts.voltage_chart(episodes.analyze(rows, settings, 12), settings))
+
+
+def test_chart_hidden_for_single_test():
+    assert chart([t(1, "2026-12-01T10:00:00")]) == ""
+    assert chart([]) == ""
+
+
+def test_chart_points_lines_and_breach_classes():
+    rows = [t(1, "2026-12-01T10:00:00", bat=13.5, ret=16.4), t(2, "2026-12-01T11:00:00", bat=14.9, ret=None),
+            t(3, "2026-12-10T10:00:00", bat=16.4, ret=15.0)]
+    svg = chart(rows)
+    assert svg.startswith("<svg") and svg.count("<circle") == 5          # 3 battery + 2 return (None skipped)
+    assert svg.count("breach-red") == 1 and svg.count("breach-amber") == 1  # 13.5 red, 14.9 amber; 15.0 is fine
+    assert svg.count('class="limit-red"') == 1 and svg.count('class="limit-amber"') == 1  # shared values drawn once
+    assert svg.count('class="divider"') == 1                              # two failures/replacements
+    assert "2026-12-01" in svg and "2026-12-10" in svg
+    assert "battery 13.5 V" in svg and "return 16.4 V" in svg
+
+
+def test_chart_without_limits_and_with_missing_values():
+    none = resolve_warnings({"battery_voltage": None, "return_voltage": None})
+    svg = chart([t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-09T10:00:00")], none)
+    assert "limit-red" not in svg and "limit-amber" not in svg and "breach" not in svg
+    blank = chart([t(1, "2026-12-01T10:00:00", bat=None, ret=None), t(2, "2026-12-09T10:00:00", bat=None, ret=None)])
+    assert blank.startswith("<svg") and "<circle" not in blank
+
+
+def test_chart_escapes_text():
+    svg = chart([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-02T10:00:00<script>alert(1)</script>")])
+    assert "<script>" not in svg and "&lt;script&gt;" in svg

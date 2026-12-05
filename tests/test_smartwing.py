@@ -371,3 +371,35 @@ def test_list_marker_includes_new_warnings_and_ifs_text_is_clean(cfg):
     html = c.get(f"/test/{last}").get_data(as_text=True)
     ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
     assert "failures/replacements" not in ifs
+
+
+# ---- wing history section ------------------------------------------------------
+
+def test_detail_shows_failure_replacement_history(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WHIST", "2026-12-01T10:00:00", bat=13.0)
+    _add(cfg, "WHIST", "2026-12-01T10:20:00")
+    last = _add(cfg, "WHIST", "2026-12-15T09:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    html = c.get(f"/test/{last}").get_data(as_text=True)
+    assert "2 failures/replacements in 14 days, every ~14 days on average" in html
+    assert "<svg" in html and 'class="voltage-chart"' in html
+    assert html.index("#2") < html.index("#1")                  # newest first
+    assert re.search(r"<tr[^>]*active-test", html)               # current one highlighted
+    lowered = html.lower()
+    assert "visit" not in lowered and "returned" not in lowered
+
+
+def test_detail_hides_history_for_single_test(cfg):
+    sync.sync_all(cfg)
+    tid = _add(cfg, "WONCE", "2026-12-01T10:00:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert "voltage-chart" not in html and "failure-table" not in html
+
+
+def test_one_failure_with_retests_says_so(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WRETEST", "2026-12-01T10:00:00")
+    tid = _add(cfg, "WRETEST", "2026-12-01T10:30:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert "1 failure/replacement (2 tests)" in html and "voltage-chart" in html

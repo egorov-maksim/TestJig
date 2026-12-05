@@ -8,6 +8,7 @@ from datetime import datetime
 from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 
 import alerts
+import charts
 import episodes
 import models
 import report
@@ -76,6 +77,7 @@ def create_app(config=None, start_scheduler=True):
             "interval": cfg["sync_interval_seconds"],
             "warnings_for": warnings_for,
             "analysis_for": analysis_for,
+            "voltage_chart": lambda an: charts.voltage_chart(an, warning_settings),
             "worst_level": alerts.worst_level,
         }
 

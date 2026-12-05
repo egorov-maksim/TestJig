@@ -1,0 +1,29 @@
+{% if history|length >= 2 %}
+{% set an = analysis_for(row['serial_no']) %}
+<div class="card mb-3 history-card">
+  <div class="card-header">Failures/replacements and voltage history</div>
+  <div class="card-body">
+    <p class="fw-semibold mb-2">
+      {% if an.count == 1 %}1 failure/replacement ({{ history|length }} tests)
+      {% else %}{{ an.count }} failures/replacements in {{ an.span_days }} days, every ~{{ an.avg_interval_days }} days on average{% endif %}
+    </p>
+    <table class="table table-sm align-middle failure-table">
+      <thead><tr><th>#</th><th>Date</th><th>Tests</th><th>Last result</th><th>Since previous</th><th>Voltage issues</th></tr></thead>
+      <tbody>
+      {% for ep in an.episodes|reverse %}
+        {% set r = ep.last %}
+        <tr {% if row['id'] in ep.tests|map(attribute='id')|list %}class="active-test"{% endif %}>
+          <td><a href="{{ url_for('detail', test_id=ep.last['id']) }}">#{{ ep.number }}</a></td>
+          <td>{{ ep.start|day }}{% if ep.end|day != ep.start|day %} – {{ ep.end|day }}{% endif %}</td>
+          <td>{{ ep.tests|length }}</td>
+          <td>{% include "_badge.html" %}</td>
+          <td class="text-muted">{% if ep.gap_days is none %}first seen{% else %}{{ ep.gap_days }} days{% endif %}</td>
+          <td>{% for code in ep.issues|sort %}{{ 'Battery voltage' if code == 'battery_voltage' else 'Return voltage' }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ voltage_chart(an) }}
+  </div>
+</div>
+{% endif %}
