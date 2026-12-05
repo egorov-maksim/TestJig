@@ -1,0 +1,7 @@
+{% set ws = warnings_for(row) %}{% if ws %}
+<div class="warning-box mb-3">
+  {% for w in ws %}
+    <div class="alert alert-{{ 'danger' if w.level == 'red' else 'warning' }} py-2 mb-2" role="alert">⚠ {{ w.message }}</div>
+  {% endfor %}
+</div>
+{% endif %}

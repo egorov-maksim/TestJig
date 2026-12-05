@@ -7,10 +7,11 @@ from datetime import datetime
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 
+import alerts
 import models
 import report
 import sync
-from config import BASE_DIR, load_config
+from config import BASE_DIR, load_config, resolve_warnings
 
 PAGE_SIZE = 100
 
@@ -22,6 +23,7 @@ def create_app(config=None, start_scheduler=True):
     app.config["SW"] = cfg
     models.init_db(cfg["database"]).close()
     jig_names = {j["host"]: j["name"] for j in cfg["jigs"]}
+    warning_settings = resolve_warnings(cfg.get("warnings"))
 
     def db():
         if "db" not in g:
@@ -50,6 +52,8 @@ def create_app(config=None, start_scheduler=True):
             "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
             "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
             "interval": cfg["sync_interval_seconds"],
+            "warnings_for": lambda row: alerts.evaluate(row, warning_settings),
+            "worst_level": alerts.worst_level,
         }
 
     @app.route("/")

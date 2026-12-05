@@ -5,9 +5,12 @@
 <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
   <h1 class="h3 mb-0">{{ row['serial_no'] }}</h1>
   {% include "_badge.html" %}
+  {% include "_marker.html" %}
   <span class="text-muted">{{ row['test_timestamp']|replace('T', ' ') }} · {{ jig_names.get(row['source_ip'], row['source_ip']) }}</span>
   <a class="ms-auto small" href="{{ url_for('index') }}">← Latest tests</a>
 </div>
+
+{% include "_warnings.html" %}
 
 <div class="row g-3">
   <div class="col-lg-7">
@@ -27,7 +30,7 @@
              href="{{ url_for('detail', test_id=h['id']) }}">
             <span>{{ h['test_timestamp'][:16]|replace('T', ' ') }}
               <small class="text-muted ms-2">{{ jig_names.get(h['source_ip'], h['source_ip']) }}</small></span>
-            {% include "_badge.html" %}
+            <span>{% include "_marker.html" %} {% include "_badge.html" %}</span>
           </a>
         {% endfor %}
       </div>

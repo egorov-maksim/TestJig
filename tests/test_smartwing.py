@@ -205,3 +205,105 @@ def test_sync_now_button(cfg):
     r = c.post("/sync", follow_redirects=True)
     assert r.status_code == 200 and "Sync finished" in r.get_data(as_text=True)
     assert count(cfg) == 22
+
+
+# ---- previous MAC (used by the MAC-changed warning) ----------------------------
+
+def _rec(serial, ts, mac, ip="10.31.146.130"):
+    return {"source_ip": ip, "source_file": "x.txt", "serial_no": serial,
+            "test_timestamp": ts, "mac_address": mac}
+
+
+def test_prev_mac_across_tests(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    newest, middle, first = models.history(conn, "W22496")
+    assert first["prev_mac"] is None                      # first test of the wing
+    assert middle["prev_mac"] == "0005BE0001003D3D"
+    assert newest["prev_mac"] == "0005BE0001003D3D"       # previous test's MAC, not the wing's first
+    assert newest["mac_address"] == "0005BE0001004D51"
+    assert models.get_test(conn, newest["id"])["prev_mac"] == "0005BE0001003D3D"
+    listed = {r["id"]: r for r in models.list_tests(conn, "W22496")[0]}
+    assert listed[newest["id"]]["prev_mac"] == "0005BE0001003D3D"
+
+
+def test_prev_mac_looks_across_jigs(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    models.insert_test(conn, _rec("W22496", "2026-12-02T07:10:00", "0005BE000100AAAA", ip="10.31.146.132"))
+    conn.commit()
+    rows = {r["test_timestamp"]: r for r in models.history(conn, "W22496")}
+    assert rows["2026-12-02T07:10:00"]["prev_mac"] == "0005BE0001003D3D"
+    assert rows["2026-12-02T07:23:15"]["prev_mac"] == "0005BE000100AAAA"
+
+
+def test_prev_mac_same_timestamp_uses_insert_order(cfg):
+    conn = models.init_db(cfg["database"])
+    models.insert_test(conn, _rec("WTIE", "2026-12-05T10:00:00", "M1", ip="1.1.1.1"))
+    models.insert_test(conn, _rec("WTIE", "2026-12-05T10:00:00", "M2", ip="2.2.2.2"))
+    conn.commit()
+    second, first = models.history(conn, "WTIE")
+    assert first["prev_mac"] is None and second["prev_mac"] == "M1"
+
+
+def test_prev_mac_skips_blank_macs(cfg):
+    conn = models.init_db(cfg["database"])
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T10:00:00", "M1"))
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T11:00:00", None))
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T12:00:00", "M2"))
+    conn.commit()
+    rows = {r["test_timestamp"][11:13]: r for r in models.history(conn, "WBLANK")}
+    assert rows["12"]["prev_mac"] == "M1"   # the blank-MAC test in between is ignored
+    assert rows["11"]["prev_mac"] == "M1"
+
+
+# ---- warnings in the pages -----------------------------------------------------
+
+import re  # noqa: E402
+
+from config import resolve_warnings  # noqa: E402
+
+MAC_MSG = "MAC address differs from the previous test of this wing."
+
+
+def _id(cfg, serial, ts):
+    conn = models.connect(cfg["database"])
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? AND test_timestamp=?", (serial, ts)).fetchone()[0]
+
+
+def test_detail_shows_warning_box(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W26738', '2026-12-04T22:35:46')}").get_data(as_text=True)
+    assert "warning-box" in html and MAC_MSG in html and "Confirm the correct serial number" in html
+    clean = c.get(f"/test/{_id(cfg, 'W34222', '2026-12-04T00:52:10')}").get_data(as_text=True)
+    assert "warning-box" not in clean
+
+
+def test_detail_shows_voltage_warnings_and_keeps_badge(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
+    assert "Low battery voltage (13.5 V)." in html and "Low return voltage (11.51 V)." in html
+    assert "PASS" in html  # warnings do not change PASS/FAIL
+
+
+def test_list_and_history_show_marker_with_message(cfg):
+    c = client(cfg)
+    index = c.get("/").get_data(as_text=True)
+    assert 'class="warn-marker warn-red"' in index and "Low battery voltage (13.5 V)." in index
+    detail = c.get(f"/test/{_id(cfg, 'W22496', '2026-12-02T07:23:15')}").get_data(as_text=True)
+    assert detail.count("warn-marker") >= 1  # history panel marks the test whose MAC changed
+
+
+def test_warnings_are_not_in_ifs_text(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
+    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
+    assert "Low battery" not in ifs and "Confirm" not in ifs and "Humidity" in ifs  # the parameter, not the warning
+
+
+def test_limits_follow_config(cfg):
+    tid = lambda: _id(cfg, "W10941", "2026-12-03T10:25:36")  # humidity 66
+    assert "Humidity 66%" in client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
+    cfg["warnings"] = resolve_warnings({"humidity_above": 70, "return_voltage": None})
+    html = client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
+    assert "Humidity 66%" not in html and "Low return voltage" not in html
