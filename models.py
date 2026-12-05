@@ -1,0 +1,162 @@
+"""SQLite storage. Test history is append-only: nothing here deletes a test."""
+import json
+import sqlite3
+from datetime import datetime
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tests (
+    id INTEGER PRIMARY KEY,
+    source_ip TEXT NOT NULL,
+    source_file TEXT,
+    serial_no TEXT NOT NULL,
+    test_timestamp TEXT NOT NULL,
+    product TEXT,
+    firmware_version TEXT,
+    mac_address TEXT,
+    lqi INTEGER,
+    communication_approved INTEGER,
+    calibration_approved INTEGER,
+    power_approved INTEGER,
+    environmental_approved INTEGER,
+    battery_capacity INTEGER,
+    battery_voltage REAL,
+    charge_current REAL,
+    current_draw REAL,
+    return_voltage REAL,
+    humidity INTEGER,
+    temperature REAL,
+    fields_json TEXT,   -- every column of the source record, in file order
+    raw_header TEXT,    -- header line of the source file
+    raw_record TEXT,    -- the original line, untouched
+    created_at TEXT NOT NULL,
+    -- Prevents re-importing the same record. Filename is deliberately NOT part
+    -- of the key: both jigs write identically named files.
+    UNIQUE (source_ip, serial_no, test_timestamp)
+);
+CREATE INDEX IF NOT EXISTS idx_tests_serial ON tests (serial_no);
+CREATE INDEX IF NOT EXISTS idx_tests_time ON tests (test_timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS sync_files (
+    source_ip TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    size INTEGER,
+    mtime REAL,
+    PRIMARY KEY (source_ip, filename)
+);
+
+CREATE TABLE IF NOT EXISTS sync_status (
+    source_ip TEXT PRIMARY KEY,
+    last_attempt TEXT,
+    last_success TEXT,
+    last_error TEXT,
+    last_new_records INTEGER
+);
+"""
+
+COLUMNS = [
+    "source_ip", "source_file", "serial_no", "test_timestamp", "product",
+    "firmware_version", "mac_address", "lqi", "communication_approved",
+    "calibration_approved", "power_approved", "environmental_approved",
+    "battery_capacity", "battery_voltage", "charge_current", "current_draw",
+    "return_voltage", "humidity", "temperature", "fields_json", "raw_header",
+    "raw_record",
+]
+
+
+def now():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def connect(path):
+    conn = sqlite3.connect(path, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def init_db(path):
+    conn = connect(path)
+    conn.executescript(SCHEMA)
+    conn.commit()
+    return conn
+
+
+def insert_test(conn, rec):
+    """Insert one record. Returns True if new, False if already imported."""
+    values = [rec.get(c) for c in COLUMNS]
+    cur = conn.execute(
+        f"INSERT OR IGNORE INTO tests ({', '.join(COLUMNS)}, created_at) "
+        f"VALUES ({', '.join('?' * len(COLUMNS))}, ?)",
+        values + [now()],
+    )
+    return cur.rowcount == 1
+
+
+def _like(q):
+    q = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{q}%"
+
+
+def list_tests(conn, q="", limit=100, offset=0):
+    """Newest first. ``q`` matches any part of the serial, case-insensitive."""
+    where, args = "", []
+    if q.strip():
+        where, args = "WHERE serial_no LIKE ? ESCAPE '\\' COLLATE NOCASE", [_like(q)]
+    rows = conn.execute(
+        f"SELECT * FROM tests {where} ORDER BY test_timestamp DESC, id DESC LIMIT ? OFFSET ?",
+        args + [limit + 1, offset],
+    ).fetchall()
+    return rows[:limit], len(rows) > limit
+
+
+def get_test(conn, test_id):
+    return conn.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
+
+
+def history(conn, serial_no):
+    return conn.execute(
+        "SELECT * FROM tests WHERE serial_no = ? ORDER BY test_timestamp DESC, id DESC",
+        (serial_no,),
+    ).fetchall()
+
+
+def fields(row):
+    """The record's columns as [(name, value), ...] in file order."""
+    return [tuple(p) for p in json.loads(row["fields_json"] or "[]")]
+
+
+def get_file_state(conn, source_ip, filename):
+    return conn.execute(
+        "SELECT size, mtime FROM sync_files WHERE source_ip = ? AND filename = ?",
+        (source_ip, filename),
+    ).fetchone()
+
+
+def set_file_state(conn, source_ip, filename, size, mtime):
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_files (source_ip, filename, size, mtime) VALUES (?,?,?,?)",
+        (source_ip, filename, size, mtime),
+    )
+
+
+def set_sync_status(conn, source_ip, error=None, new_records=0):
+    ts = now()
+    conn.execute(
+        "INSERT OR IGNORE INTO sync_status (source_ip) VALUES (?)", (source_ip,)
+    )
+    if error is None:
+        conn.execute(
+            "UPDATE sync_status SET last_attempt=?, last_success=?, last_error=NULL, "
+            "last_new_records=? WHERE source_ip=?",
+            (ts, ts, new_records, source_ip),
+        )
+    else:
+        conn.execute(
+            "UPDATE sync_status SET last_attempt=?, last_error=? WHERE source_ip=?",
+            (ts, error, source_ip),
+        )
+    conn.commit()
+
+
+def get_sync_status(conn):
+    return {r["source_ip"]: r for r in conn.execute("SELECT * FROM sync_status")}

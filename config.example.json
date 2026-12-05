@@ -1,0 +1,12 @@
+{
+  "database": "smartwing.db",
+  "sync_interval_seconds": 120,
+  "host": "127.0.0.1",
+  "port": 5000,
+  "remote_dir": "/PALM/Files/Activity",
+  "file_pattern": "Activity_Test_*.txt",
+  "jigs": [
+    {"name": "Jig 1", "host": "10.31.146.130", "username": "CHANGE_ME", "password": "CHANGE_ME"},
+    {"name": "Jig 2", "host": "10.31.146.132", "username": "CHANGE_ME", "password": "CHANGE_ME"}
+  ]
+}

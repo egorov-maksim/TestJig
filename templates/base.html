@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SmartWing Tests{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+<nav class="navbar bg-body-tertiary border-bottom mb-3">
+  <div class="container">
+    <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}">SmartWing Tests</a>
+    <form class="d-flex flex-grow-1 mx-3 search" action="{{ url_for('index') }}" method="get">
+      <input class="form-control" type="search" name="q" value="{{ q|default('') }}"
+             placeholder="Search wing serial, e.g. W39457 or 39457" autofocus>
+      <button class="btn btn-primary ms-2" type="submit">Search</button>
+    </form>
+    <form action="{{ url_for('sync_now') }}" method="post">
+      <button class="btn btn-outline-secondary" type="submit" title="Fetch new tests from the jigs now">Sync now</button>
+    </form>
+  </div>
+</nav>
+
+<main class="container">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="alert alert-{{ category }} py-2">{{ message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="container text-muted small my-4">
+  {% for jig, st in jig_status %}
+    <span class="me-3">
+      <span class="dot {{ 'dot-bad' if (st and st['last_error']) or not st else 'dot-ok' }}"></span>
+      {{ jig['name'] }} ({{ jig['host'] }}):
+      {% if not st %}not synced yet
+      {% elif st['last_error'] %}<span class="text-danger">error: {{ st['last_error'] }}</span>
+        {% if st['last_success'] %}(last OK {{ st['last_success']|replace('T', ' ') }}){% endif %}
+      {% else %}synced {{ st['last_success']|replace('T', ' ') }}{% endif %}
+    </span>
+  {% endfor %}
+  {% if jig_status %}<span>· every {{ interval }}s</span>{% endif %}
+</footer>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

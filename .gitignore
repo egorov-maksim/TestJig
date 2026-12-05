@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Local data and secrets: never commit
+config.json
+smartwing.db
+smartwing.db-wal
+smartwing.db-shm

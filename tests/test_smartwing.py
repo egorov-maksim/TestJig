@@ -1,0 +1,176 @@
+import models
+import report
+import sync
+from activity_parser import parse_text
+from app import create_app
+from conftest import FIXTURES
+
+F04 = FIXTURES / "Activity_Test_6_eBird_Wing_2026_12_04.txt"
+F02 = FIXTURES / "Activity_Test_6_eBird_Wing_2026_12_02.txt"
+
+
+def count(cfg, where="1=1"):
+    conn = models.connect(cfg["database"])
+    n = conn.execute(f"SELECT COUNT(*) FROM tests WHERE {where}").fetchone()[0]
+    conn.close()
+    return n
+
+
+# ---- parser ---------------------------------------------------------------
+
+def test_parser_reads_every_record_and_converts_types():
+    recs, malformed, complete = parse_text(F04.read_text(), "f.txt", "1.2.3.4")
+    assert (len(recs), malformed, complete) == (7, 0, True)
+    r = recs[0]
+    assert r["serial_no"] == "W34505" and r["test_timestamp"] == "2026-12-04T00:44:16"
+    assert r["firmware_version"] == "1.05.06"  # trailing spaces stripped
+    assert r["lqi"] == 96 and r["battery_voltage"] == 16.40 and r["temperature"] == 23.0
+    assert r["charge_current"] is None  # blank in the source file
+    assert r["environmental_approved"] == 0 and r["calibration_approved"] == 1
+
+
+def test_parser_keeps_repeat_tests_of_same_wing():
+    recs, _, _ = parse_text(F04.read_text(), "f.txt", "1.2.3.4")
+    assert [r["serial_no"] for r in recs].count("W28378") == 3
+
+
+def test_parser_flags_half_written_last_line():
+    text = F04.read_text().rstrip("\n")
+    cut = text[: text.rfind("|", 0, len(text) - 30)]  # chop mid-record, no newline
+    recs, malformed, complete = parse_text(cut, "f.txt", "1.2.3.4")
+    assert malformed == 1 and complete is False and len(recs) == 6
+
+
+def test_parser_ignores_garbage():
+    assert parse_text("hello\nworld\n", "f.txt", "x") == ([], 2, True)
+    assert parse_text("", "f.txt", "x") == ([], 0, True)
+
+
+# ---- sync -----------------------------------------------------------------
+
+def test_sync_imports_all_history(cfg):
+    results = sync.sync_all(cfg)
+    assert all(isinstance(v, int) for v in results.values())
+    # jig1: 12-02 has 6 tests, 12-03 has 8, 12-04 has 7; jig2 has 1
+    assert count(cfg, "source_ip='10.31.146.130'") == 21
+    assert count(cfg, "source_ip='10.31.146.132'") == 1
+
+
+def test_sync_is_idempotent_and_picks_up_appended_records(cfg, jig_dirs):
+    sync.sync_all(cfg)
+    before = count(cfg)
+    sync.sync_all(cfg)
+    assert count(cfg) == before
+    # a technician tests a wing again; the jig appends a line
+    a, _ = jig_dirs
+    f = a / F04.name
+    last = F04.read_text().splitlines()[-1]
+    f.write_text(f.read_text() + last.replace("22:35:46", "23:10:00") + "\n")
+    sync.sync_all(cfg)
+    assert count(cfg) == before + 1
+    assert count(cfg, "serial_no='W26738' AND source_ip='10.31.146.130'") == 3
+
+
+def test_same_filename_on_both_jigs_does_not_collide(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    rows = conn.execute(
+        "SELECT source_ip, COUNT(*) n FROM tests WHERE source_file=? GROUP BY source_ip",
+        (F04.name,),
+    ).fetchall()
+    assert {r["source_ip"]: r["n"] for r in rows} == {"10.31.146.130": 7, "10.31.146.132": 1}
+
+
+def test_repeat_tests_all_stored_and_dedupe_key_is_ip_serial_timestamp(cfg):
+    sync.sync_all(cfg)
+    assert count(cfg, "serial_no='W28378'") == 3
+    conn = models.connect(cfg["database"])
+    rec, _, _ = parse_text(F04.read_text(), "other_name.txt", "10.31.146.130")
+    assert models.insert_test(conn, rec[0]) is False  # same ip+serial+time, different filename
+    rec[0]["source_ip"] = "10.31.146.132"
+    assert models.insert_test(conn, rec[0]) is True    # same wing/time on the other jig is distinct
+
+
+def test_one_unreachable_jig_does_not_block_the_other(cfg, jig_dirs):
+    cfg["jigs"][0]["local_dir"] = "/nonexistent/path"
+    results = sync.sync_all(cfg)
+    assert isinstance(results["10.31.146.130"], str) and results["10.31.146.130"].startswith("error")
+    assert results["10.31.146.132"] == 1
+    conn = models.connect(cfg["database"])
+    st = models.get_sync_status(conn)
+    assert st["10.31.146.130"]["last_error"] and not st["10.31.146.132"]["last_error"]
+
+
+# ---- report ---------------------------------------------------------------
+
+def test_legacy_report_matches_spec_layout(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    row = conn.execute("SELECT * FROM tests WHERE serial_no='W34222' AND test_timestamp='2026-12-04T00:52:10'").fetchone()
+    text = report.legacy_report(row)
+    assert text.startswith("Product                         :\neBird Wing\n\nSerialNo                        :\nW34222\n\n")
+    assert "Environmental Sensors Approved  :\n1\n" in text
+    assert text.endswith("Temperature                     :\n25")
+    # exactly the 12 spec fields, 32-wide labels
+    assert text.count(":\n") == 12
+    assert all(l.index(":") == 32 for l in text.splitlines() if l.endswith(":"))
+
+
+def test_full_report_has_all_nonempty_fields(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    row = conn.execute("SELECT * FROM tests WHERE serial_no='W34505'").fetchone()
+    full = report.full_report(row)
+    assert "MAC Address" in full and "offsets at 15 [deg]" in full and "CompilerInfo" in full
+    assert "Charge current [mA]" not in full  # empty in this record
+
+
+def test_pass_fail_from_approvals(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    get = lambda s, t: conn.execute("SELECT * FROM tests WHERE serial_no=? AND test_timestamp=?", (s, t)).fetchone()
+    assert report.is_pass(get("W34222", "2026-12-04T00:52:10")) is True
+    assert report.is_pass(get("W34505", "2026-12-04T00:44:16")) is False  # environmental = 0
+    assert report.is_pass(get("W26738", "2026-12-03T16:16:24")) is False  # power = 0
+
+
+# ---- web ------------------------------------------------------------------
+
+def client(cfg):
+    sync.sync_all(cfg)
+    return create_app(cfg, start_scheduler=False).test_client()
+
+
+def test_home_is_one_newest_first_list_across_jigs(cfg):
+    html = client(cfg).get("/").get_data(as_text=True)
+    assert html.index("W26738") < html.index("W40498") < html.index("W34505")
+    assert "W99999" in html and "Jig 1" in html and "Jig 2" in html
+
+
+def test_search_by_full_or_partial_serial_over_all_history(cfg):
+    c = client(cfg)
+    for q in ("W28378", "28378", "w28378"):
+        html = c.get("/", query_string={"q": q}).get_data(as_text=True)
+        assert html.count("/test/") == 3, q
+    assert "No tests found" in c.get("/", query_string={"q": "nope"}).get_data(as_text=True)
+
+
+def test_search_treats_wildcards_literally(cfg):
+    assert "No tests found" in client(cfg).get("/", query_string={"q": "%"}).get_data(as_text=True)
+
+
+def test_detail_page_has_copy_button_report_and_history(cfg):
+    c = client(cfg)
+    conn = models.connect(cfg["database"])
+    tid = conn.execute("SELECT id FROM tests WHERE serial_no='W28378' ORDER BY test_timestamp LIMIT 1").fetchone()[0]
+    html = c.get(f"/test/{tid}").get_data(as_text=True)
+    assert "COPY FOR IFS" in html and "History for W28378" in html
+    assert html.count("/test/") >= 3
+    assert c.get("/test/99999").status_code == 404
+
+
+def test_sync_now_button(cfg):
+    c = create_app(cfg, start_scheduler=False).test_client()
+    r = c.post("/sync", follow_redirects=True)
+    assert r.status_code == 200 and "Sync finished" in r.get_data(as_text=True)
+    assert count(cfg) == 22

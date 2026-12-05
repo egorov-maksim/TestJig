@@ -1,0 +1,13 @@
+.search { max-width: 520px; }
+pre.report {
+  background: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: .375rem;
+  padding: 1rem;
+  font-size: .9rem;
+  white-space: pre-wrap;
+}
+.active-test { background: #e7f1ff; border-left: 3px solid #0d6efd; }
+.dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; }
+.dot-ok { background: #198754; }
+.dot-bad { background: #dc3545; }

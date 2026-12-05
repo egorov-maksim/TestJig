@@ -1,0 +1,112 @@
+"""SmartWing test retrieval web app.  Start with:  python app.py"""
+import logging
+import os
+from datetime import datetime
+
+from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
+
+import models
+import report
+import sync
+from config import load_config
+
+PAGE_SIZE = 100
+
+
+def create_app(config=None, start_scheduler=True):
+    app = Flask(__name__)
+    app.secret_key = os.urandom(24)  # only used for flash messages
+    cfg = config or load_config()
+    app.config["SW"] = cfg
+    models.init_db(cfg["database"]).close()
+    jig_names = {j["host"]: j["name"] for j in cfg["jigs"]}
+
+    def db():
+        if "db" not in g:
+            g.db = models.connect(cfg["database"])
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_exc):
+        conn = g.pop("db", None)
+        if conn is not None:
+            conn.close()
+
+    @app.template_filter("hhmm")
+    def hhmm(ts):
+        return ts[11:16] if ts and len(ts) >= 16 else ts
+
+    @app.template_filter("day")
+    def day(ts):
+        return ts[:10] if ts else ""
+
+    @app.context_processor
+    def inject():
+        status = models.get_sync_status(db())
+        return {
+            "jig_names": jig_names,
+            "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
+            "is_pass": report.is_pass,
+            "interval": cfg["sync_interval_seconds"],
+        }
+
+    @app.route("/")
+    def index():
+        q = request.args.get("q", "").strip()
+        page = max(request.args.get("page", 1, type=int), 1)
+        rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+        return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more)
+
+    @app.route("/test/<int:test_id>")
+    def detail(test_id):
+        row = models.get_test(db(), test_id)
+        if row is None:
+            abort(404)
+        return render_template(
+            "detail.html",
+            row=row,
+            fields=[(n, v) for n, v in models.fields(row) if v != ""],
+            history=models.history(db(), row["serial_no"]),
+            legacy=report.legacy_report(row),
+            full=report.full_report(row),
+        )
+
+    @app.post("/sync")
+    def sync_now():
+        results = sync.sync_all(cfg)
+        if results is None:
+            flash("A sync is already running.", "warning")
+        else:
+            errors = {h: r for h, r in results.items() if isinstance(r, str)}
+            new = sum(r for r in results.values() if isinstance(r, int))
+            if errors:
+                flash("Sync problem: " + "; ".join(f"{jig_names.get(h, h)}: {e}" for h, e in errors.items()), "danger")
+            flash(f"Sync finished: {new} new test(s).", "success")
+        return redirect(request.referrer or url_for("index"))
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        return render_template("404.html"), 404
+
+    if start_scheduler and cfg["jigs"]:
+        from apscheduler.schedulers.background import BackgroundScheduler
+
+        scheduler = BackgroundScheduler(daemon=True)
+        scheduler.add_job(
+            sync.sync_all, "interval", args=[cfg],
+            seconds=cfg["sync_interval_seconds"],
+            next_run_time=datetime.now(),  # first pass immediately at startup
+            max_instances=1, coalesce=True, id="jig-sync",
+        )
+        scheduler.start()
+        app.scheduler = scheduler
+    return app
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    application = create_app()
+    cfg = application.config["SW"]
+    if not cfg["jigs"]:
+        logging.warning("No jigs configured (config.json missing?). Showing stored data only.")
+    application.run(host=cfg["host"], port=cfg["port"], debug=False, threaded=True)

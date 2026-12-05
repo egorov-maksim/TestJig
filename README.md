@@ -1,0 +1,85 @@
+# SmartWing Test Retrieval
+
+A small web app that replaces the FileZilla + Excel-macro workflow for looking up
+SmartWing test results. It pulls the daily activity files from both test jigs every
+2 minutes, stores every test in SQLite, and lets technicians find a wing and copy the
+formatted report straight into an IFS work order.
+
+## How it works
+
+- `sync.py` connects to each jig over SSH/SFTP (read-only), reads
+  `/PALM/Files/Activity/Activity_Test_*.txt`, and imports new records.
+- Records are never deleted and repeat tests of the same wing are all kept.
+- A record is skipped only if it was already imported, identified by
+  **jig IP + serial number + test timestamp**. The filename is never used for identity,
+  because both jigs write identically named files.
+- `app.py` serves the web UI and runs the sync in the background (APScheduler).
+
+## Setup (workshop / vessel laptop)
+
+Needs Python 3.10+ and network access to the jigs.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt        # Windows: .venv\Scripts\pip install -r requirements.txt
+cp config.example.json config.json               # Windows: copy config.example.json config.json
+```
+
+Edit `config.json`: set each jig's `username` and `password`. `config.json` and
+`smartwing.db` are gitignored, so passwords never go to GitHub.
+
+Check the connection to the jigs (optional but recommended the first time):
+
+```bash
+.venv/bin/python sync.py
+```
+
+Start the app:
+
+```bash
+.venv/bin/python app.py                          # Windows: .venv\Scripts\python app.py
+```
+
+Open http://127.0.0.1:5000. The first sync imports all history, which may take a few
+seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` in
+`config.json` (there is no login, so only do this on a trusted network).
+
+## Using it
+
+- **Home**: all tests from both jigs in one list, newest first.
+- **Search**: any part of the serial (`W39457` or `39457`) across all history.
+- **Detail**: click a serial. **COPY FOR IFS** copies the legacy report layout;
+  **Copy full report** includes every field in the source record. The history panel
+  lists every test of that wing; click one to open it.
+- **Sync now** fetches immediately. The footer shows when each jig last synced, or why it failed.
+
+## PASS / FAIL
+
+A test shows PASS only when all four approval flags are 1 (Communication, Calibration,
+Power and battery, Environmental Sensors). To change this, edit `REQUIRED_APPROVALS`
+in `report.py`. The legacy report fields and their order are `LEGACY_FIELDS` in the same file.
+
+## Configuration (`config.json`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `jigs` | `[]` | List of `{name, host, port, username, password}` |
+| `sync_interval_seconds` | `120` | Background sync period |
+| `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
+| `file_pattern` | `Activity_Test_*.txt` | Which files to import |
+| `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |
+| `database` | `smartwing.db` | SQLite file |
+
+A jig can also have `"local_dir": "/some/folder"` instead of a network connection;
+this is useful for trying the app with copies of activity files.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Tests use real activity files in `tests/fixtures` and a fake jig folder, so they need no
+network. Columns are matched by header name, so reordered or extra columns in a jig's
+files still import correctly.
