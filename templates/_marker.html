@@ -1,0 +1,1 @@
+{% set ws = warnings_for(r) %}{% if ws %}<span class="warn-marker warn-{{ worst_level(ws) }}" title="{{ ws|map(attribute='message')|join('\n') }}">⚠</span>{% endif %}

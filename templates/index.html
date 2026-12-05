@@ -15,7 +15,7 @@
       <td class="text-muted">{{ r['test_timestamp']|day }}</td>
       <td>{{ r['test_timestamp']|hhmm }}</td>
       <td><a class="fw-semibold" href="{{ url_for('detail', test_id=r['id']) }}">{{ r['serial_no'] }}</a></td>
-      <td>{% include "_badge.html" %}</td>
+      <td>{% include "_badge.html" %} {% include "_marker.html" %}</td>
       <td class="text-muted">{{ r['firmware_version'] or '' }}</td>
       <td class="text-muted">{{ jig_names.get(r['source_ip'], r['source_ip']) }}</td>
     </tr>

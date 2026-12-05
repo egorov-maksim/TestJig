@@ -11,3 +11,6 @@ pre.report {
 .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; }
 .dot-ok { background: #198754; }
 .dot-bad { background: #dc3545; }
+.warn-marker { font-size: 1.1em; cursor: help; }
+.warn-red { color: #dc3545; }
+.warn-amber { color: #e69500; }

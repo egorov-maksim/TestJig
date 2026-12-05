@@ -75,6 +75,37 @@ The default is all four. Allowed names: `communication_approved`, `calibration_a
 
 Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 
+## Warnings
+
+Each test page shows warnings with what to do, and the test list shows a ⚠ (red or amber,
+the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL.
+
+| Warning | Level | When | Setting (default) |
+|---|---|---|---|
+| Old firmware: "will not read on SmartCage, ask Observers to upgrade" | red | firmware older than the limit | `firmware_min` (`"1.03.01"`) |
+| Firmware unreadable | amber | blank or not a version number | same setting |
+| MAC changed: "confirm the correct serial number is assigned" | amber | MAC differs from the previous test of the same serial (either jig) | `mac_change` (`true`) |
+| Low battery voltage | red / amber | at or below / below the limits | `battery_voltage` (`13.5` / `15.0`) |
+| Low return voltage | red / amber | same | `return_voltage` (`13.5` / `15.0`) |
+| High humidity: "try drying it, inspect the PCB for corrosion" | amber | above the limit | `humidity_above` (`50`) |
+
+Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
+it off. Put them in a `warnings` block in `config.json`; restart the app after changing it:
+
+```json
+"warnings": {
+  "firmware_min": "1.03.01",
+  "mac_change": true,
+  "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
+  "return_voltage": {"red_at_or_below": 13.5, "amber_below": null},
+  "humidity_above": 50
+}
+```
+
+Note: typical return voltages in the sample data are about 14.3 to 14.7 V, so the default
+amber limit of 15 V on return voltage flags many tests. Lower or disable it if that is noisy.
+Warnings are not included in the COPY FOR IFS text.
+
 ## Configuration (`config.json`)
 
 | Key | Default | Meaning |
@@ -84,6 +115,7 @@ Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 | `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
 | `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
+| `warnings` | see Warnings | Limits for the warnings (all optional) |
 | `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |
 | `database` | `smartwing.db` | SQLite file |
 

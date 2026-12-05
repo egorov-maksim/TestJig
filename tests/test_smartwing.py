@@ -255,3 +255,55 @@ def test_prev_mac_skips_blank_macs(cfg):
     rows = {r["test_timestamp"][11:13]: r for r in models.history(conn, "WBLANK")}
     assert rows["12"]["prev_mac"] == "M1"   # the blank-MAC test in between is ignored
     assert rows["11"]["prev_mac"] == "M1"
+
+
+# ---- warnings in the pages -----------------------------------------------------
+
+import re  # noqa: E402
+
+from config import resolve_warnings  # noqa: E402
+
+MAC_MSG = "MAC address differs from the previous test of this wing."
+
+
+def _id(cfg, serial, ts):
+    conn = models.connect(cfg["database"])
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? AND test_timestamp=?", (serial, ts)).fetchone()[0]
+
+
+def test_detail_shows_warning_box(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W26738', '2026-12-04T22:35:46')}").get_data(as_text=True)
+    assert "warning-box" in html and MAC_MSG in html and "Confirm the correct serial number" in html
+    clean = c.get(f"/test/{_id(cfg, 'W34222', '2026-12-04T00:52:10')}").get_data(as_text=True)
+    assert "warning-box" not in clean
+
+
+def test_detail_shows_voltage_warnings_and_keeps_badge(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
+    assert "Low battery voltage (13.5 V)." in html and "Low return voltage (11.51 V)." in html
+    assert "PASS" in html  # warnings do not change PASS/FAIL
+
+
+def test_list_and_history_show_marker_with_message(cfg):
+    c = client(cfg)
+    index = c.get("/").get_data(as_text=True)
+    assert 'class="warn-marker warn-red"' in index and "Low battery voltage (13.5 V)." in index
+    detail = c.get(f"/test/{_id(cfg, 'W22496', '2026-12-02T07:23:15')}").get_data(as_text=True)
+    assert detail.count("warn-marker") >= 1  # history panel marks the test whose MAC changed
+
+
+def test_warnings_are_not_in_ifs_text(cfg):
+    c = client(cfg)
+    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
+    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
+    assert "Low battery" not in ifs and "Confirm" not in ifs and "Humidity" in ifs  # the parameter, not the warning
+
+
+def test_limits_follow_config(cfg):
+    tid = lambda: _id(cfg, "W10941", "2026-12-03T10:25:36")  # humidity 66
+    assert "Humidity 66%" in client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
+    cfg["warnings"] = resolve_warnings({"humidity_above": 70, "return_voltage": None})
+    html = client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
+    assert "Humidity 66%" not in html and "Low return voltage" not in html
