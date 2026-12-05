@@ -97,25 +97,41 @@ def _like(q):
     return f"%{q}%"
 
 
+# Every query that returns tests also returns ``prev_mac``: the MAC of the most recent
+# earlier test of the same serial, on any jig (NULL for the first test, blank MACs
+# ignored). It drives the "MAC changed" warning.
+_SELECT = """
+SELECT t.*, (
+    SELECT p.mac_address FROM tests p
+    WHERE p.serial_no = t.serial_no
+      AND p.mac_address IS NOT NULL AND p.mac_address <> ''
+      AND (p.test_timestamp < t.test_timestamp
+           OR (p.test_timestamp = t.test_timestamp AND p.id < t.id))
+    ORDER BY p.test_timestamp DESC, p.id DESC LIMIT 1
+) AS prev_mac
+FROM tests t
+"""
+
+
 def list_tests(conn, q="", limit=100, offset=0):
     """Newest first. ``q`` matches any part of the serial, case-insensitive."""
     where, args = "", []
     if q.strip():
-        where, args = "WHERE serial_no LIKE ? ESCAPE '\\' COLLATE NOCASE", [_like(q)]
+        where, args = "WHERE t.serial_no LIKE ? ESCAPE '\\' COLLATE NOCASE", [_like(q)]
     rows = conn.execute(
-        f"SELECT * FROM tests {where} ORDER BY test_timestamp DESC, id DESC LIMIT ? OFFSET ?",
+        f"{_SELECT} {where} ORDER BY t.test_timestamp DESC, t.id DESC LIMIT ? OFFSET ?",
         args + [limit + 1, offset],
     ).fetchall()
     return rows[:limit], len(rows) > limit
 
 
 def get_test(conn, test_id):
-    return conn.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
+    return conn.execute(f"{_SELECT} WHERE t.id = ?", (test_id,)).fetchone()
 
 
 def history(conn, serial_no):
     return conn.execute(
-        "SELECT * FROM tests WHERE serial_no = ? ORDER BY test_timestamp DESC, id DESC",
+        f"{_SELECT} WHERE t.serial_no = ? ORDER BY t.test_timestamp DESC, t.id DESC",
         (serial_no,),
     ).fetchall()
 

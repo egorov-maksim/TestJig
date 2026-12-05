@@ -205,3 +205,53 @@ def test_sync_now_button(cfg):
     r = c.post("/sync", follow_redirects=True)
     assert r.status_code == 200 and "Sync finished" in r.get_data(as_text=True)
     assert count(cfg) == 22
+
+
+# ---- previous MAC (used by the MAC-changed warning) ----------------------------
+
+def _rec(serial, ts, mac, ip="10.31.146.130"):
+    return {"source_ip": ip, "source_file": "x.txt", "serial_no": serial,
+            "test_timestamp": ts, "mac_address": mac}
+
+
+def test_prev_mac_across_tests(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    newest, middle, first = models.history(conn, "W22496")
+    assert first["prev_mac"] is None                      # first test of the wing
+    assert middle["prev_mac"] == "0005BE0001003D3D"
+    assert newest["prev_mac"] == "0005BE0001003D3D"       # previous test's MAC, not the wing's first
+    assert newest["mac_address"] == "0005BE0001004D51"
+    assert models.get_test(conn, newest["id"])["prev_mac"] == "0005BE0001003D3D"
+    listed = {r["id"]: r for r in models.list_tests(conn, "W22496")[0]}
+    assert listed[newest["id"]]["prev_mac"] == "0005BE0001003D3D"
+
+
+def test_prev_mac_looks_across_jigs(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    models.insert_test(conn, _rec("W22496", "2026-12-02T07:10:00", "0005BE000100AAAA", ip="10.31.146.132"))
+    conn.commit()
+    rows = {r["test_timestamp"]: r for r in models.history(conn, "W22496")}
+    assert rows["2026-12-02T07:10:00"]["prev_mac"] == "0005BE0001003D3D"
+    assert rows["2026-12-02T07:23:15"]["prev_mac"] == "0005BE000100AAAA"
+
+
+def test_prev_mac_same_timestamp_uses_insert_order(cfg):
+    conn = models.init_db(cfg["database"])
+    models.insert_test(conn, _rec("WTIE", "2026-12-05T10:00:00", "M1", ip="1.1.1.1"))
+    models.insert_test(conn, _rec("WTIE", "2026-12-05T10:00:00", "M2", ip="2.2.2.2"))
+    conn.commit()
+    second, first = models.history(conn, "WTIE")
+    assert first["prev_mac"] is None and second["prev_mac"] == "M1"
+
+
+def test_prev_mac_skips_blank_macs(cfg):
+    conn = models.init_db(cfg["database"])
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T10:00:00", "M1"))
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T11:00:00", None))
+    models.insert_test(conn, _rec("WBLANK", "2026-12-05T12:00:00", "M2"))
+    conn.commit()
+    rows = {r["test_timestamp"][11:13]: r for r in models.history(conn, "WBLANK")}
+    assert rows["12"]["prev_mac"] == "M1"   # the blank-MAC test in between is ignored
+    assert rows["11"]["prev_mac"] == "M1"
