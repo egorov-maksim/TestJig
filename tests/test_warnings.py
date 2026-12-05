@@ -58,3 +58,122 @@ def test_load_config_exposes_warnings(tmp_path):
     p.write_text(json.dumps({"warnings": {"typo": 1}}))
     with pytest.raises(ValueError):
         load_config(p)
+
+
+# ---- Task 2: rules ---------------------------------------------------------
+
+import alerts  # noqa: E402
+
+DEFAULT = resolve_warnings(None)
+
+
+def row(**kw):
+    base = dict(firmware_version="1.05.06", battery_voltage=16.4, return_voltage=16.4,
+                humidity=40, mac_address="0005BE0001003D3D", prev_mac=None)
+    base.update(kw)
+    return base
+
+
+def codes(r, settings=DEFAULT):
+    return [(w.level, w.code) for w in alerts.evaluate(r, settings)]
+
+
+def test_clean_row_has_no_warnings():
+    assert alerts.evaluate(row(), DEFAULT) == []
+
+
+def test_old_firmware_message_and_level():
+    (w,) = alerts.evaluate(row(firmware_version="1.02.09"), DEFAULT)
+    assert (w.level, w.code) == ("red", "firmware_old")
+    assert w.message == "This wing will not read on SmartCage. Ask Observers to upgrade the firmware."
+
+
+@pytest.mark.parametrize("fw,expected", [
+    ("1.05.06   ", []), ("1.03.01", []), ("1.10.00", []), ("2.0", []),
+    ("1.02.09", [("red", "firmware_old")]), ("1.3.1", []), ("1.3.0", [("red", "firmware_old")]),
+    ("1.03", [("red", "firmware_old")]),
+    ("", [("amber", "firmware_unknown")]), (None, [("amber", "firmware_unknown")]),
+    ("abc", [("amber", "firmware_unknown")]),
+])
+def test_firmware_versions(fw, expected):
+    assert codes(row(firmware_version=fw)) == expected
+
+
+def test_firmware_unknown_message():
+    (w,) = alerts.evaluate(row(firmware_version=None), DEFAULT)
+    assert w.message == "Firmware version not readable. Check the wing."
+
+
+def test_parse_version():
+    assert alerts.parse_version("1.05.06   ") == (1, 5, 6)
+    assert alerts.parse_version("abc") is None and alerts.parse_version(None) is None
+
+
+def test_mac_changed_message():
+    (w,) = alerts.evaluate(row(prev_mac="0005BE0001004D51"), DEFAULT)
+    assert (w.level, w.code) == ("amber", "mac_changed")
+    assert w.message == ("MAC address differs from the previous test of this wing. "
+                         "Confirm the correct serial number is assigned.")
+
+
+@pytest.mark.parametrize("mac,prev,expected", [
+    ("0005BE0001003D3D", "0005be0001003d3d", []),   # same, ignoring case
+    ("0005BE0001003D3D", None, []),                  # first test of this wing
+    (None, "0005BE0001003D3D", []),                  # blank MAC
+    ("", "0005BE0001003D3D", []),
+    ("0005BE0001003D3D", "0005BE0001004D51", [("amber", "mac_changed")]),
+])
+def test_mac_rules(mac, prev, expected):
+    assert codes(row(mac_address=mac, prev_mac=prev)) == expected
+
+
+@pytest.mark.parametrize("v,expected", [
+    (13.4, [("red", "battery_voltage")]), (13.5, [("red", "battery_voltage")]),
+    (13.51, [("amber", "battery_voltage")]), (14.99, [("amber", "battery_voltage")]),
+    (15.0, []), (16.4, []), (None, []),
+])
+def test_battery_boundaries(v, expected):
+    assert codes(row(battery_voltage=v)) == expected
+
+
+def test_return_voltage_and_messages():
+    assert codes(row(return_voltage=11.95)) == [("red", "return_voltage")]
+    assert codes(row(return_voltage=14.5)) == [("amber", "return_voltage")]
+    msgs = {w.code: w.message for w in alerts.evaluate(row(battery_voltage=13.5, return_voltage=14.5), DEFAULT)}
+    assert msgs["battery_voltage"] == "Low battery voltage (13.5 V)."
+    assert msgs["return_voltage"] == "Low return voltage (14.5 V)."
+
+
+@pytest.mark.parametrize("h,expected", [(50, []), (51, [("amber", "humidity")]), (31, []), (None, [])])
+def test_humidity_boundaries(h, expected):
+    assert codes(row(humidity=h)) == expected
+
+
+def test_humidity_message():
+    (w,) = alerts.evaluate(row(humidity=66), DEFAULT)
+    assert w.message == "Humidity 66%. Try drying the wing, then inspect the PCB for signs of corrosion."
+
+
+def test_disabled_rules_are_silent():
+    off = resolve_warnings({"firmware_min": None, "mac_change": False, "humidity_above": None,
+                            "battery_voltage": None, "return_voltage": {"amber_below": None}})
+    r = row(firmware_version="1.0.0", prev_mac="X", humidity=99, battery_voltage=10, return_voltage=14)
+    assert codes(r, off) == []  # 14 V is above the red level; the amber level is switched off
+    assert codes(row(return_voltage=13.0), off) == [("red", "return_voltage")]  # red level still on
+
+
+def test_order_red_first_and_worst_level():
+    ws = alerts.evaluate(row(humidity=70, battery_voltage=13.0, prev_mac="OTHER"), DEFAULT)
+    assert [w.level for w in ws] == ["red", "amber", "amber"]
+    assert alerts.worst_level(ws) == "red"
+    assert alerts.worst_level([w for w in ws if w.level == "amber"]) == "amber"
+    assert alerts.worst_level([]) is None
+
+
+def test_works_with_sqlite_row_missing_prev_mac():
+    import sqlite3
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    r = c.execute("SELECT '1.05.06' AS firmware_version, 16.4 AS battery_voltage, 16.4 AS return_voltage, "
+                  "40 AS humidity, 'AA' AS mac_address").fetchone()
+    assert alerts.evaluate(r, DEFAULT) == []  # no prev_mac column: no MAC warning, no crash
