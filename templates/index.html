@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% if page == 1 %}<div id="live" data-latest="{{ latest_id }}" data-url="{{ url_for('api_latest') }}" hidden></div>{% endif %}
 <h1 class="h4 mb-3">{% if q %}Results for “{{ q }}”{% else %}Latest Tests{% endif %}</h1>
 
 {% if not rows %}

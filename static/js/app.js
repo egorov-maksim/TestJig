@@ -25,3 +25,17 @@ document.querySelectorAll(".copy-btn").forEach((btn) => {
     setTimeout(() => { btn.textContent = label; }, 2000);
   });
 });
+
+// List page: reload when a new test has been imported by the background sync.
+(function () {
+  const live = document.getElementById("live");
+  if (!live) return;
+  const seen = live.dataset.latest;
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch(live.dataset.url, { cache: "no-store" });
+      if (r.ok && String((await r.json()).id) !== seen) location.reload();
+    } catch (e) { /* server restarting: try again next time */ }
+  }, 5000);
+})();
