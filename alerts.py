@@ -10,7 +10,8 @@ RED, AMBER = "red", "amber"
 
 class Warning(NamedTuple):
     level: str    # "red" or "amber"
-    code: str     # firmware_old, firmware_unknown, mac_changed, battery_voltage, return_voltage, humidity
+    code: str     # firmware_old, firmware_unknown, mac_changed, battery_voltage, return_voltage,
+                  # humidity, frequent_failures, repeat_issue
     message: str
 
 
@@ -49,8 +50,12 @@ def _voltage(row, column, rule, label, levels):
     return None
 
 
-def evaluate(row, settings):
-    """Warnings for one test row, red first. ``settings`` is ``config.resolve_warnings()``."""
+def evaluate(row, settings, context=None):
+    """Warnings for one test row, red first. ``settings`` is ``config.resolve_warnings()``.
+
+    ``context`` is the test's entry from ``episodes.analyze(...).context`` (how often this wing
+    has failed/been replaced, and repeated voltage issues); without it only the per-test rules run.
+    """
     found = []
 
     minimum = parse_version(settings["firmware_min"])
@@ -81,6 +86,21 @@ def evaluate(row, settings):
         found.append(Warning(
             AMBER, "humidity",
             f"Humidity {humidity}%. Try drying the wing, then inspect the PCB for signs of corrosion."))
+
+    frequent = settings.get("frequent_failures")
+    if context and frequent and context["failures_in_window"] >= frequent["count"]:
+        found.append(Warning(
+            AMBER, "frequent_failures",
+            f"This wing has had {context['failures_in_window']} failures/replacements "
+            f"in the last {frequent['days']} days."))
+
+    if context and settings.get("repeat_issue"):
+        for code, number, date in context["repeat_issues"]:
+            label = "battery" if code == "battery_voltage" else "return"
+            found.append(Warning(
+                AMBER, "repeat_issue",
+                f"Same issue as before: low {label} voltage was also recorded in "
+                f"failure/replacement #{number} ({date})."))
 
     return sorted(found, key=lambda w: w.level != RED)  # stable: red first, rule order kept
 
