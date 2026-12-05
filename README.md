@@ -2,7 +2,7 @@
 
 A small web app that replaces the FileZilla + Excel-macro workflow for looking up
 SmartWing test results. It pulls the daily activity files from both test jigs every
-2 minutes, stores every test in SQLite, and lets technicians find a wing and copy the
+15 seconds, stores every test in SQLite, and lets technicians find a wing and copy the
 formatted report straight into an IFS work order.
 
 ## How it works
@@ -40,6 +40,16 @@ Start the app:
 .venv/bin/python app.py                          # Windows: .venv\Scripts\python app.py
 ```
 
+On Windows you can double-click `start.bat` instead: it starts the app and opens the browser.
+
+### Running without a window (Windows)
+
+Double-click `start-hidden.vbs` to run the app invisibly, then open http://127.0.0.1:5000
+(bookmark it). To start it automatically at login, put a shortcut to `start-hidden.vbs`
+in the Startup folder (`Win+R`, then `shell:startup`). Double-click `stop.bat` to stop it.
+Errors and sync problems are written to `smartwing.log` in the app folder. Use `start.bat`
+instead when troubleshooting, since it shows output live.
+
 Open http://127.0.0.1:5000. The first sync imports all history, which may take a few
 seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` in
 `config.json` (there is no login, so only do this on a trusted network).
@@ -70,7 +80,7 @@ Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 | Key | Default | Meaning |
 |---|---|---|
 | `jigs` | `[]` | List of `{name, host, port, username, password}` |
-| `sync_interval_seconds` | `120` | Background sync period |
+| `sync_interval_seconds` | `15` | Background sync period |
 | `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
 | `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
