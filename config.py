@@ -26,6 +26,9 @@ DEFAULTS = {
         "power_approved",
         "environmental_approved",
     ],
+    # A test more than this many hours after the previous test of the same wing starts a
+    # new failure/replacement; closer tests are retests of the same one.
+    "failure_gap_hours": 12,
     # Warnings shown on test pages. Every key is optional; null/false turns a rule off.
     "warnings": {
         "firmware_min": "1.03.01",
@@ -33,6 +36,10 @@ DEFAULTS = {
         "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
         "return_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
         "humidity_above": 50,
+        # Amber when this many failures/replacements happen within this many days.
+        "frequent_failures": {"count": 3, "days": 90},
+        # Amber when the same voltage issue happened in an earlier failure/replacement.
+        "repeat_issue": True,
     },
 }
 
@@ -89,6 +96,26 @@ def resolve_warnings(user):
         _number(user["humidity_above"], "humidity_above")
         if "humidity_above" in user else defaults["humidity_above"]
     )
+    ff = user.get("frequent_failures", defaults["frequent_failures"])
+    if ff is None or ff is False:
+        out["frequent_failures"] = None
+    else:
+        if not isinstance(ff, dict):
+            raise ValueError("config.json warnings.frequent_failures must be {\"count\": n, \"days\": n} or null")
+        extra = sorted(set(ff) - {"count", "days"})
+        if extra:
+            raise ValueError(f"config.json warnings.frequent_failures has unknown key(s) {extra}; allowed: count, days")
+        out["frequent_failures"] = {}
+        for name in ("count", "days"):
+            v = ff.get(name, defaults["frequent_failures"][name])
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                raise ValueError(f"config.json warnings.frequent_failures.{name} must be a whole number of 1 or more, got {v!r}")
+            out["frequent_failures"][name] = v
+
+    ri = user.get("repeat_issue", defaults["repeat_issue"])
+    if not isinstance(ri, bool):
+        raise ValueError(f"config.json warnings.repeat_issue must be true or false, got {ri!r}")
+    out["repeat_issue"] = ri
     return out
 
 
@@ -102,6 +129,9 @@ def load_config(path=None):
         db = BASE_DIR / db
     cfg["database"] = str(db)
     cfg["warnings"] = resolve_warnings(cfg.get("warnings") if path.exists() else None)
+    gap = cfg["failure_gap_hours"]
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or gap <= 0:
+        raise ValueError(f"config.json failure_gap_hours must be a number above 0, got {gap!r}")
     valid = {"communication_approved", "calibration_approved", "power_approved", "environmental_approved"}
     bad = [c for c in cfg["pass_requires"] if c not in valid]
     if bad:
