@@ -4,7 +4,7 @@
 
 **Goal:** Show configurable, plain-language warnings (old firmware, MAC change, low battery/return voltage, high humidity) on each test's detail page and as a marker in the lists.
 
-**Architecture:** A pure function `warnings.evaluate(row, cfg)` turns a stored test row into a list of warnings, computed when a page is shown. The previous MAC of the same serial is supplied by the SQL that loads rows (`prev_mac` column), so the rule function needs no database access. Limits come from a new optional `warnings` block in `config.json`, merged over defaults and validated at startup.
+**Architecture:** A pure function `alerts.evaluate(row, cfg)` turns a stored test row into a list of warnings, computed when a page is shown. The previous MAC of the same serial is supplied by the SQL that loads rows (`prev_mac` column), so the rule function needs no database access. Limits come from a new optional `warnings` block in `config.json`, merged over defaults and validated at startup.
 
 **Tech Stack:** Python 3.10+, Flask/Jinja, SQLite, pytest (existing project; no new dependencies).
 
@@ -52,7 +52,7 @@
 ### Task 2: Rule evaluation
 
 **Files:**
-- Create: `warnings.py`
+- Create: `alerts.py`
 - Test: `tests/test_warnings.py`
 
 **Interfaces:**
@@ -61,9 +61,9 @@
 
 - [ ] **Step 1: Write failing tests** (dict rows are fine): one test per rule and per message; `test_boundaries` (13.5 red, 15.0 none, 14.99 amber, humidity 50 none, 51 amber); `test_red_excludes_amber_for_same_value`; `test_firmware_versions` (`"1.05.06   "` none, `"1.03.01"` none, `"1.02.09"` red, `"1.10.00"` none, `"1.3.1"` red, `""`/None/`"abc"` amber unknown); `test_none_values_give_no_warning`; `test_mac_rules` (different → amber, same ignoring case → none, `prev_mac` None → none, blank mac → none); `test_disabled_rules_silent`; `test_order_and_worst_level`.
 - [ ] **Step 2: Run** `pytest tests/test_warnings.py -v`. Expected: FAIL (module missing).
-- [ ] **Step 3: Implement** the functions above in `warnings.py` (name the module `warnings.py`; if it shadows the stdlib module in any import, use `test_warnings_rules` naming conflicts as a signal to rename it `alerts.py` and update this plan's references).
+- [ ] **Step 3: Implement** the functions above in `alerts.py`. The module must not be called `warnings.py`: that name shadows Python's standard `warnings` module and breaks Flask and other libraries.
 - [ ] **Step 4: Run** `pytest -q`. Expected: all pass.
-- [ ] **Step 5: Commit** `git add warnings.py tests/test_warnings.py && git commit -m "Add warning rules"`
+- [ ] **Step 5: Commit** `git add alerts.py tests/test_warnings.py && git commit -m "Add warning rules"`
 
 ### Task 3: Previous MAC from the database
 
@@ -74,7 +74,7 @@
 **Interfaces:**
 - Produces: rows returned by `list_tests`, `get_test` and `history` carry an extra `prev_mac` column: the MAC of the most recent earlier test of the same `serial_no` (any `source_ip`, ordered by `test_timestamp` then `id`, ignoring NULL MACs), or NULL.
 
-- [ ] **Step 1: Write failing tests** using the existing `cfg` fixture after `sync.sync_all(cfg)`: `test_prev_mac_across_tests` (W22496's third test has `prev_mac` ending `3D3D`... use the real chronology: its 07:23 test has the 07:00 test's MAC; its first test has NULL), `test_prev_mac_across_jigs` (insert the same serial with a different MAC from the other jig's IP between two tests and check the later row sees it), `test_same_timestamp_tiebreak_uses_id`.
+- [ ] **Step 1: Write failing tests** using the existing `cfg` fixture after `sync.sync_all(cfg)`: `test_prev_mac_across_tests` (in the fixtures, W22496's 07:23 test has the 07:00 test's MAC `0005BE0001003D3D` as `prev_mac`, and its first test has NULL), `test_prev_mac_across_jigs` (insert the same serial with a different MAC from the other jig's IP between two tests and check the later row sees it), `test_same_timestamp_tiebreak_uses_id`.
 - [ ] **Step 2: Run** `pytest tests/test_smartwing.py -k prev_mac -v`. Expected: FAIL (`no such column`/KeyError).
 - [ ] **Step 3: Implement** one shared SELECT with a correlated subquery for `prev_mac`, used by all three functions.
 - [ ] **Step 4: Run** `pytest -q`. Expected: all pass.
@@ -88,7 +88,7 @@
 - Test: `tests/test_smartwing.py`
 
 **Interfaces:**
-- Consumes: `warnings.evaluate`, `warnings.worst_level`, `cfg["warnings"]`, rows with `prev_mac`.
+- Consumes: `alerts.evaluate`, `alerts.worst_level`, `cfg["warnings"]`, rows with `prev_mac`.
 - Produces: template helper `warnings_for(row)` (context processor, uses `cfg.get("warnings", config.resolve_warnings(None))`).
 
 - [ ] **Step 1: Write failing web tests** with the `cfg` fixture: `test_detail_shows_warning_box` (W26738's 12-04 22:35 test shows the MAC-changed text; page for a test with no warnings has no `warning-box`); `test_list_shows_marker_with_title` (⚠ with a `title` containing the message); `test_warnings_not_in_ifs_text` (the `ifs-report` block contains none of the messages); `test_limits_follow_config` (set `humidity_above` to `null`, humidity warning disappears); `test_pass_badge_unchanged`.
