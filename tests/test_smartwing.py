@@ -440,3 +440,15 @@ def test_wings_empty_state_and_nav_link(cfg):
     _a, c = _wing_setup(cfg)
     assert "No wings with 50 or more failures/replacements" in c.get("/wings?min=50").get_data(as_text=True)
     assert 'href="/wings"' in c.get("/").get_data(as_text=True)
+
+
+def test_history_is_a_collapsed_panel_below_the_report(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WLAYOUT", "2026-12-01T10:00:00")
+    tid = _add(cfg, "WLAYOUT", "2026-12-15T10:00:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert html.index('id="ifs-report"') < html.index("history-card")        # report first, history last
+    tag = re.search(r"<details[^>]*history-card[^>]*>", html).group(0)
+    assert " open" not in tag                                                  # collapsed by default
+    summary = re.search(r"<summary.*?</summary>", html, re.S).group(0)
+    assert "2 failures/replacements" in summary                                # headline visible when collapsed

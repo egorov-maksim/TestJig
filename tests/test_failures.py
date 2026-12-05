@@ -193,3 +193,16 @@ def test_chart_without_limits_and_with_missing_values():
 def test_chart_escapes_text():
     svg = chart([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-02T10:00:00<script>alert(1)</script>")])
     assert "<script>" not in svg and "&lt;script&gt;" in svg
+
+
+# ---- review fixes ------------------------------------------------------------
+
+def test_repeat_issue_null_turns_it_off():
+    assert resolve_warnings({"repeat_issue": None})["repeat_issue"] is False
+
+
+def test_timezone_aware_timestamps_do_not_crash():
+    rows = [t(1, "2026-12-01T10:00:00"), t(2, "2026-12-01T11:00:00+01:00"), t(3, "2026-12-01T12:00:00")]
+    a = episodes.analyze(rows, SET, 12)
+    assert sum(len(e.tests) for e in a.episodes) == 3
+    assert episodes.summarize_wings(rows, 12)[0]["count"] >= 1

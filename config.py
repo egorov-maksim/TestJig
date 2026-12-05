@@ -113,6 +113,8 @@ def resolve_warnings(user):
             out["frequent_failures"][name] = v
 
     ri = user.get("repeat_issue", defaults["repeat_issue"])
+    if ri is None:
+        ri = False  # null turns it off, like the other warnings
     if not isinstance(ri, bool):
         raise ValueError(f"config.json warnings.repeat_issue must be true or false, got {ri!r}")
     out["repeat_issue"] = ri

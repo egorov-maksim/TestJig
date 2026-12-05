@@ -33,10 +33,12 @@ class Analysis(NamedTuple):
 
 
 def _parse(ts):
+    """Timestamp as a naive datetime (a time zone, if present, is dropped), or None if unreadable."""
     try:
-        return datetime.fromisoformat(ts)
+        parsed = datetime.fromisoformat(ts)
     except (TypeError, ValueError):
         return None
+    return parsed.replace(tzinfo=None)
 
 
 def _day_gap(later, earlier):

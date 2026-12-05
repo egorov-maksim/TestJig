@@ -29,3 +29,5 @@ pre.report {
 .voltage-chart .pt-return.breach-red { stroke: #dc3545; }
 .voltage-chart .pt-return.breach-amber { stroke: #e69500; }
 .failure-table tr.active-test td { background: #e7f1ff; }
+.history-summary { cursor: pointer; }
+.history-card[open] > .history-summary { border-bottom: 1px solid rgba(0,0,0,.125); }
