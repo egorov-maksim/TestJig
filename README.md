@@ -106,6 +106,34 @@ Note: typical return voltages in the sample data are about 14.3 to 14.7 V, so th
 amber limit of 15 V on return voltage flags many tests. Lower or disable it if that is noisy.
 Warnings are not included in the COPY FOR IFS text.
 
+## Failures/replacements and voltage history
+
+A wing is often tested several times in one sitting. Tests of the same serial (from both jigs)
+that are within `failure_gap_hours` (default 12) of the previous test count as **one
+failure/replacement**; a longer gap starts a new one.
+
+On a wing's page (when it has 2 or more tests) you get:
+- a summary, e.g. `3 failures/replacements in 46 days, every ~23 days on average`;
+- a table of its failures/replacements (date, number of tests, last result, days since the
+  previous one, which voltage issues occurred);
+- a graph of battery and return voltage for every test, with dividers between failures/replacements,
+  the voltage limits as dashed lines, and points coloured when they breach a limit.
+
+Two extra warnings use this:
+
+| Warning | Level | When | Setting (default) |
+|---|---|---|---|
+| This wing has had N failures/replacements in the last D days | amber | N is at least `count` within `days` | `frequent_failures` (`{"count": 3, "days": 90}`) |
+| Same issue as before: low battery/return voltage was also recorded in failure/replacement #k | amber | the same voltage issue happened in an earlier failure/replacement | `repeat_issue` (`true`) |
+
+Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue` can also be
+`"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
+is quieter because the default amber limit of 15 V flags most return voltages.
+
+The **Repeat wings** page (top bar) ranks wings by number of failures/replacements, with first
+and last seen, average interval and last result. It lists wings with 2 or more by default;
+use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only tests seen on the two jigs are counted.
+
 ## Configuration (`config.json`)
 
 | Key | Default | Meaning |
@@ -116,6 +144,7 @@ Warnings are not included in the COPY FOR IFS text.
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
 | `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
 | `warnings` | see Warnings | Limits for the warnings (all optional) |
+| `failure_gap_hours` | `12` | Tests of a wing closer together than this are one failure/replacement |
 | `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |
 | `database` | `smartwing.db` | SQLite file |
 

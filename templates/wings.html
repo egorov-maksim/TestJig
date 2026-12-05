@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Repeat wings – SmartWing Tests{% endblock %}
+{% block content %}
+<h1 class="h4 mb-1">Repeat wings</h1>
+<p class="text-muted">Wings with {{ minimum }} or more failures/replacements. Tests of the same wing within
+  {{ gap_hours|round|int if gap_hours == gap_hours|round else gap_hours }} hours of each other count as one.</p>
+
+{% if not wings %}
+  <p class="text-muted">No wings with {{ minimum }} or more failures/replacements.</p>
+{% else %}
+<table class="table table-hover align-middle">
+  <thead><tr><th>Serial</th><th>Failures/replacements</th><th>First seen</th><th>Last seen</th><th>Average interval</th><th>Last result</th></tr></thead>
+  <tbody>
+  {% for w in wings %}
+    {% set r = last_rows[w.last_id] %}
+    <tr>
+      <td><a class="fw-semibold" href="{{ url_for('detail', test_id=w.last_id) }}">{{ w.serial_no }}</a></td>
+      <td>{{ w.count }}</td>
+      <td class="text-muted">{{ w.first|day }}</td>
+      <td class="text-muted">{{ w.last|day }}</td>
+      <td class="text-muted">{% if w.avg_interval_days is none %}–{% elif w.avg_interval_days == 0 %}same day{% else %}~{{ w.avg_interval_days|days }}{% endif %}</td>
+      <td>{% include "_badge.html" %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<nav class="d-flex gap-2">
+  {% if page > 1 %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('wings', min=minimum, page=page-1) }}">← Previous</a>{% endif %}
+  {% if has_more %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('wings', min=minimum, page=page+1) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -307,3 +307,202 @@ def test_limits_follow_config(cfg):
     cfg["warnings"] = resolve_warnings({"humidity_above": 70, "return_voltage": None})
     html = client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
     assert "Humidity 66%" not in html and "Low return voltage" not in html
+
+
+# ---- failure/replacement warnings on the pages ------------------------------
+
+def _add(cfg, serial, ts, bat=16.4, ret=16.4, ip="10.31.146.130"):
+    conn = models.init_db(cfg["database"])
+    rec = _rec(serial, ts, "0005BE0001000001", ip=ip)
+    rec.update(battery_voltage=bat, return_voltage=ret, firmware_version="1.05.06", humidity=40)
+    models.insert_test(conn, rec)
+    conn.commit()
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? AND test_timestamp=? AND source_ip=?",
+                        (serial, ts, ip)).fetchone()[0]
+
+
+def _box(html):
+    """Text of the warning box on a detail page ('' when there is none)."""
+    m = re.search(r'class="warning-box.*?<div class="row g-3">', html, re.S)
+    return m.group(0) if m else ""
+
+
+def test_tests_for_serials_groups_and_orders(cfg):
+    sync.sync_all(cfg)
+    conn = models.connect(cfg["database"])
+    got = models.tests_for_serials(conn, ["W28378", "W22496", "NOPE"])
+    assert set(got) == {"W28378", "W22496"}
+    assert [r["test_timestamp"][11:16] for r in got["W28378"]] == ["04:39", "04:42", "07:02"]
+    assert len(got["W22496"]) == 3
+    assert models.tests_for_serials(conn, []) == {}
+    stubs = models.all_test_stubs(conn)
+    assert len(stubs) == 22 and set(stubs[0].keys()) == {"id", "serial_no", "test_timestamp"}
+
+
+def test_detail_shows_frequent_warning(cfg):
+    sync.sync_all(cfg)
+    first = _add(cfg, "WFREQ", "2026-11-01T10:00:00")
+    _add(cfg, "WFREQ", "2026-11-11T10:00:00")
+    last = _add(cfg, "WFREQ", "2026-11-21T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    msg = "This wing has had 3 failures/replacements in the last 90 days."
+    assert msg in _box(c.get(f"/test/{last}").get_data(as_text=True))
+    assert _box(c.get(f"/test/{first}").get_data(as_text=True)) == ""
+
+
+def test_detail_shows_same_issue_warning(cfg):
+    sync.sync_all(cfg)
+    a = _add(cfg, "WSAME", "2026-12-01T10:00:00", bat=13.0)
+    b = _add(cfg, "WSAME", "2026-12-10T10:00:00", bat=13.0)
+    c = create_app(cfg, start_scheduler=False).test_client()
+    box = _box(c.get(f"/test/{b}").get_data(as_text=True))
+    assert ("Same issue as before: low battery voltage was also recorded in "
+            "failure/replacement #1 (2026-12-01).") in box
+    assert "Same issue as before" not in _box(c.get(f"/test/{a}").get_data(as_text=True))
+
+
+def test_list_marker_includes_new_warnings_and_ifs_text_is_clean(cfg):
+    sync.sync_all(cfg)
+    for d in ("2026-11-01", "2026-11-11", "2026-11-21"):
+        last = _add(cfg, "WFREQ", f"{d}T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    index = c.get("/", query_string={"q": "WFREQ"}).get_data(as_text=True)
+    assert "3 failures/replacements in the last 90 days" in index and "warn-marker" in index
+    html = c.get(f"/test/{last}").get_data(as_text=True)
+    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
+    assert "failures/replacements" not in ifs
+
+
+# ---- wing history section ------------------------------------------------------
+
+def test_detail_shows_failure_replacement_history(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WHIST", "2026-12-01T10:00:00", bat=13.0)
+    _add(cfg, "WHIST", "2026-12-01T10:20:00")
+    last = _add(cfg, "WHIST", "2026-12-15T09:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    html = c.get(f"/test/{last}").get_data(as_text=True)
+    assert "2 failures/replacements in 14 days, every ~14 days on average" in html
+    assert "<svg" in html and 'class="voltage-chart"' in html
+    assert html.index("#2") < html.index("#1")                  # newest first
+    assert re.search(r"<tr[^>]*active-test", html)               # current one highlighted
+    lowered = html.lower()
+    assert "visit" not in lowered and "returned" not in lowered
+
+
+def test_detail_hides_history_for_single_test(cfg):
+    sync.sync_all(cfg)
+    tid = _add(cfg, "WONCE", "2026-12-01T10:00:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert "voltage-chart" not in html and "failure-table" not in html
+
+
+def test_one_failure_with_retests_says_so(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WRETEST", "2026-12-01T10:00:00")
+    tid = _add(cfg, "WRETEST", "2026-12-01T10:30:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert "1 failure/replacement (2 tests)" in html and "voltage-chart" in html
+
+
+# ---- Repeat wings page -----------------------------------------------------------
+
+def _wing_setup(cfg):
+    sync.sync_all(cfg)
+    for d in ("2026-12-01", "2026-12-10", "2026-12-20"):
+        a_last = _add(cfg, "WAAA", f"{d}T10:00:00")
+    for d in ("2026-12-10", "2026-12-12"):
+        _add(cfg, "WBBB", f"{d}T10:00:00")
+    _add(cfg, "WCCC", "2026-12-12T10:00:00")
+    return a_last, create_app(cfg, start_scheduler=False).test_client()
+
+
+def test_wings_page_ranks_by_count(cfg):
+    a_last, c = _wing_setup(cfg)
+    html = c.get("/wings").get_data(as_text=True)
+    assert html.index("WAAA") < html.index("WBBB") < html.index("W26738")   # 3, then 2 (newest first)
+    assert "WCCC" not in html and "W34222" not in html                     # a single failure/replacement is not listed
+    assert f'href="/test/{a_last}"' in html                                 # links to the wing's last test
+    assert "every ~10 days" in html or "~10 days" in html
+    lowered = html.lower()
+    assert "visit" not in lowered and "returned" not in lowered
+
+
+def test_wings_min_param(cfg):
+    _a, c = _wing_setup(cfg)
+    three = c.get("/wings?min=3").get_data(as_text=True)
+    assert "WAAA" in three and "WBBB" not in three
+    for bad in ("abc", "0", "-4", ""):
+        assert "WBBB" in c.get(f"/wings?min={bad}").get_data(as_text=True), bad
+
+
+def test_wings_empty_state_and_nav_link(cfg):
+    _a, c = _wing_setup(cfg)
+    assert "No wings with 50 or more failures/replacements" in c.get("/wings?min=50").get_data(as_text=True)
+    assert 'href="/wings"' in c.get("/").get_data(as_text=True)
+
+
+def test_history_is_a_collapsed_panel_below_the_report(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WLAYOUT", "2026-12-01T10:00:00")
+    tid = _add(cfg, "WLAYOUT", "2026-12-15T10:00:00")
+    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+    assert html.index('id="ifs-report"') < html.index("history-card")        # report first, history last
+    tag = re.search(r"<details[^>]*history-card[^>]*>", html).group(0)
+    assert " open" not in tag                                                  # collapsed by default
+    summary = re.search(r"<summary.*?</summary>", html, re.S).group(0)
+    assert "2 failures/replacements" in summary                                # headline visible when collapsed
+
+
+# ---- deferred review items (pages) ------------------------------------------------
+
+def _page(cfg, tid):
+    return create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
+
+
+def test_day_wording_singular_and_same_day(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WSD", "2026-12-01T00:00:00")
+    sd = _add(cfg, "WSD", "2026-12-01T12:30:00")
+    html = _page(cfg, sd)
+    assert "2 failures/replacements on the same day" in html and "same day" in html.split("failure-table")[1]
+    assert "0 days" not in html and "every ~0" not in html
+    _add(cfg, "WONE", "2026-12-01T10:00:00")
+    one = _add(cfg, "WONE", "2026-12-02T10:00:00")
+    html = _page(cfg, one)
+    assert "in 1 day, every ~1 day on average" in html and "1 days" not in html
+
+
+def test_unreadable_timestamps_show_clean_summary(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WBAD", "garbage-1")
+    bad = _add(cfg, "WBAD", "garbage-2")
+    html = _page(cfg, bad)
+    assert "2 failures/replacements" in html
+    assert "None" not in html and "in 0 days" not in html
+
+
+def test_marker_order_and_no_duplicate_header_marker(cfg):
+    sync.sync_all(cfg)
+    tid = _id(cfg, "W26738", "2026-12-04T22:35:46")
+    html = _page(cfg, tid)
+    assert "warn-marker" not in html.split('class="row g-3"')[0]            # header: only the box, no extra sign
+    panel = html.split("History for")[1]
+    assert re.search(r'badge text-bg-[a-z]+">(PASS|FAIL)</span>\s*<span class="warn-marker', panel)  # badge, then sign
+
+
+def test_wings_paging_and_min_zero(cfg):
+    sync.sync_all(cfg)
+    for i in range(105):
+        _add(cfg, f"WPG{i:03d}", "2026-12-01T10:00:00")
+        _add(cfg, f"WPG{i:03d}", "2026-12-05T10:00:00")
+    _add(cfg, "WSINGLE", "2026-12-01T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    p1 = c.get("/wings").get_data(as_text=True)
+    p2 = c.get("/wings?page=2").get_data(as_text=True)
+    assert p1.count('class="fw-semibold"') == 100 and "Next →" in p1 and "Previous" not in p1
+    assert "page=2" in p1 and "← Previous" in p2 and "Next →" not in p2
+    assert p2.count('class="fw-semibold"') == 6                              # 105 + W26738 = 106 repeat wings
+    assert "WSINGLE" not in p1 + p2
+    assert "WSINGLE" in c.get("/wings?min=0").get_data(as_text=True) or "WSINGLE" in c.get("/wings?min=0&page=2").get_data(as_text=True)
+    assert "WSINGLE" not in c.get("/wings?min=abc").get_data(as_text=True) + c.get("/wings?min=abc&page=2").get_data(as_text=True)

@@ -177,3 +177,39 @@ def test_works_with_sqlite_row_missing_prev_mac():
     r = c.execute("SELECT '1.05.06' AS firmware_version, 16.4 AS battery_voltage, 16.4 AS return_voltage, "
                   "40 AS humidity, 'AA' AS mac_address").fetchone()
     assert alerts.evaluate(r, DEFAULT) == []  # no prev_mac column: no MAC warning, no crash
+
+
+# ---- failure/replacement warnings (context from episodes.analyze) -----------
+
+def ctx(n=1, repeats=()):
+    return {"failures_in_window": n, "repeat_issues": list(repeats)}
+
+
+def test_frequent_failures_warning():
+    (w,) = alerts.evaluate(row(), DEFAULT, ctx(3))
+    assert (w.level, w.code) == ("amber", "frequent_failures")
+    assert w.message == "This wing has had 3 failures/replacements in the last 90 days."
+    assert alerts.evaluate(row(), DEFAULT, ctx(2)) == []
+    assert alerts.evaluate(row(), DEFAULT, None) == []
+    custom = resolve_warnings({"frequent_failures": {"count": 2, "days": 30}})
+    assert alerts.evaluate(row(), custom, ctx(2))[0].message == \
+        "This wing has had 2 failures/replacements in the last 30 days."
+    off = resolve_warnings({"frequent_failures": None})
+    assert alerts.evaluate(row(), off, ctx(9)) == []
+
+
+def test_repeat_issue_warning():
+    (w,) = alerts.evaluate(row(), DEFAULT, ctx(repeats=[("battery_voltage", 1, "2026-12-01")]))
+    assert (w.level, w.code) == ("amber", "repeat_issue")
+    assert w.message == ("Same issue as before: low battery voltage was also recorded in "
+                         "failure/replacement #1 (2026-12-01).")
+    (w,) = alerts.evaluate(row(), DEFAULT, ctx(repeats=[("return_voltage", 2, "2026-12-05")]))
+    assert w.message.startswith("Same issue as before: low return voltage was also recorded in failure/replacement #2")
+    off = resolve_warnings({"repeat_issue": False})
+    assert alerts.evaluate(row(), off, ctx(repeats=[("battery_voltage", 1, "2026-12-01")])) == []
+
+
+def test_new_warnings_sort_after_red():
+    ws = alerts.evaluate(row(battery_voltage=13.0), DEFAULT, ctx(4, [("battery_voltage", 1, "2026-12-01")]))
+    assert [w.level for w in ws] == ["red", "amber", "amber"]
+    assert ws[0].code == "battery_voltage"

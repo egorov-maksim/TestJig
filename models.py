@@ -125,6 +125,36 @@ def list_tests(conn, q="", limit=100, offset=0):
     return rows[:limit], len(rows) > limit
 
 
+def tests_for_serials(conn, serials):
+    """All tests of the given serials, oldest first: ``{serial: [row, ...]}`` (unknown serials absent)."""
+    found = {}
+    serials = list(dict.fromkeys(serials))
+    for i in range(0, len(serials), 500):  # stay under SQLite's variable limit
+        chunk = serials[i:i + 500]
+        rows = conn.execute(
+            f"SELECT * FROM tests WHERE serial_no IN ({','.join('?' * len(chunk))}) "
+            "ORDER BY test_timestamp, id", chunk)
+        for row in rows:
+            found.setdefault(row["serial_no"], []).append(row)
+    return found
+
+
+def all_test_stubs(conn):
+    """Just id, serial and timestamp of every test (for the repeat-wings summary)."""
+    return conn.execute("SELECT id, serial_no, test_timestamp FROM tests").fetchall()
+
+
+def tests_by_ids(conn, ids):
+    """``{id: row}`` for the given test ids."""
+    found = {}
+    ids = list(dict.fromkeys(ids))
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for row in conn.execute(f"SELECT * FROM tests WHERE id IN ({','.join('?' * len(chunk))})", chunk):
+            found[row["id"]] = row
+    return found
+
+
 def get_test(conn, test_id):
     return conn.execute(f"{_SELECT} WHERE t.id = ?", (test_id,)).fetchone()
 

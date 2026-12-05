@@ -5,13 +5,16 @@
   "port": 5000,
   "remote_dir": "/PALM/Files/Activity",
   "file_pattern": "Activity_Test_*.txt",
+  "failure_gap_hours": 12,
   "pass_requires": ["communication_approved", "calibration_approved", "power_approved", "environmental_approved"],
   "warnings": {
     "firmware_min": "1.03.01",
     "mac_change": true,
     "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
     "return_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-    "humidity_above": 50
+    "humidity_above": 50,
+    "frequent_failures": {"count": 3, "days": 90},
+    "repeat_issue": true
   },
   "jigs": [
     {"name": "Jig 1", "host": "10.31.146.130", "username": "CHANGE_ME", "password": "CHANGE_ME"},
