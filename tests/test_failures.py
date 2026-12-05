@@ -50,3 +50,107 @@ def test_gap_hours_override(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"failure_gap_hours": 6.5}))
     assert load_config(p)["failure_gap_hours"] == 6.5
+
+
+# ---- Task 2: grouping into failures/replacements ---------------------------
+
+import random  # noqa: E402
+
+import episodes  # noqa: E402
+
+SET = resolve_warnings(None)
+
+
+def t(i, ts, bat=16.4, ret=16.4, serial="W1"):
+    return dict(id=i, serial_no=serial, test_timestamp=ts, battery_voltage=bat, return_voltage=ret,
+                firmware_version="1.05.06", humidity=40, mac_address="AA", prev_mac=None)
+
+
+def numbers(a):
+    return [(e.number, len(e.tests)) for e in a.episodes]
+
+
+def test_groups_by_gap():
+    a = episodes.analyze([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-01T10:30:00"), t(3, "2026-12-01T12:00:00"),
+                          t(4, "2026-12-03T10:00:00")], SET, 12)
+    assert numbers(a) == [(1, 3), (2, 1)]
+    first, second = a.episodes
+    assert first.gap_days is None and second.gap_days == 2
+    assert (first.start, first.end) == ("2026-12-01T10:00:00", "2026-12-01T12:00:00")
+    assert second.last["id"] == 4 and a.count == 2
+
+
+def test_gap_boundary():
+    same = episodes.analyze([t(1, "2026-12-01T00:00:00"), t(2, "2026-12-01T12:00:00")], SET, 12)
+    new = episodes.analyze([t(1, "2026-12-01T00:00:00"), t(2, "2026-12-01T12:00:01")], SET, 12)
+    assert numbers(same) == [(1, 2)] and numbers(new) == [(1, 1), (2, 1)]
+
+
+def test_chain_longer_than_gap_stays_one_group():
+    rows = [t(1, "2026-12-01T00:00:00"), t(2, "2026-12-01T10:00:00"), t(3, "2026-12-01T20:00:00"),
+            t(4, "2026-12-02T06:00:00")]
+    assert numbers(episodes.analyze(rows, SET, 12)) == [(1, 4)]
+
+
+def test_summary_numbers():
+    a = episodes.analyze([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-24T10:00:00"), t(3, "2027-01-16T10:00:00")], SET, 12)
+    assert (a.count, a.span_days, a.avg_interval_days) == (3, 46, 23)
+
+
+def test_single_episode_and_single_test():
+    one = episodes.analyze([t(1, "2026-12-01T10:00:00")], SET, 12)
+    assert (one.count, one.span_days, one.avg_interval_days) == (1, 0, None)
+    assert one.context[1] == {"failures_in_window": 1, "repeat_issues": []}
+    several = episodes.analyze([t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-01T11:00:00", bat=13.0)], SET, 12)
+    assert several.count == 1 and several.context[2]["repeat_issues"] == []  # same group, not a repeat
+    assert episodes.analyze([], SET, 12).count == 0
+
+
+def test_issues_and_repeat_context():
+    rows = [t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-10T10:00:00"),
+            t(3, "2026-12-20T10:00:00", bat=14.0, ret=13.0), t(4, "2026-12-20T11:00:00")]
+    a = episodes.analyze(rows, SET, 12)
+    assert a.episodes[0].issues == frozenset({"battery_voltage"})
+    assert a.episodes[1].issues == frozenset()
+    assert a.episodes[2].issues == frozenset({"battery_voltage", "return_voltage"})
+    assert a.context[1]["repeat_issues"] == [] and a.context[2]["repeat_issues"] == []
+    for test_id in (3, 4):  # every test of that group carries it
+        assert a.context[test_id]["repeat_issues"] == [("battery_voltage", 1, "2026-12-01")]
+    rows.append(t(5, "2027-01-05T10:00:00", bat=13.2))
+    assert episodes.analyze(rows, SET, 12).context[5]["repeat_issues"] == [("battery_voltage", 3, "2026-12-20")]
+
+
+def test_frequent_window():
+    rows = [t(1, "2026-10-01T10:00:00"), t(2, "2026-10-11T10:00:00"), t(3, "2026-12-20T10:00:00")]
+    assert episodes.analyze(rows, SET, 12).context[3]["failures_in_window"] == 3        # 90 days
+    s75 = resolve_warnings({"frequent_failures": {"days": 75}})
+    assert episodes.analyze(rows, s75, 12).context[3]["failures_in_window"] == 2
+    s30 = resolve_warnings({"frequent_failures": {"days": 30}})
+    assert episodes.analyze(rows, s30, 12).context[3]["failures_in_window"] == 1
+    assert episodes.analyze(rows, resolve_warnings({"frequent_failures": None}), 12).context[3]["failures_in_window"] >= 1
+
+
+def test_order_independent_and_ties_by_id():
+    rows = [t(i, f"2026-12-{d:02d}T10:00:00") for i, d in enumerate([1, 1, 5, 9, 9, 20], start=1)]
+    shuffled = rows[:]
+    random.Random(7).shuffle(shuffled)
+    assert episodes.analyze(rows, SET, 12) == episodes.analyze(shuffled, SET, 12)
+    a = episodes.analyze([t(2, "2026-12-01T10:00:00"), t(1, "2026-12-01T10:00:00")], SET, 12)
+    assert [r["id"] for r in a.episodes[0].tests] == [1, 2]
+
+
+def test_unparseable_timestamp_does_not_crash():
+    a = episodes.analyze([t(1, "2026-12-01T10:00:00"), t(2, "garbage"), t(3, "2026-12-01T11:00:00")], SET, 12)
+    assert a.count >= 1 and sum(len(e.tests) for e in a.episodes) == 3
+
+
+def test_summarize_wings():
+    rows = [dict(id=5, serial_no="B", test_timestamp="2026-12-30T10:00:00"),
+            dict(id=1, serial_no="A", test_timestamp="2026-12-01T10:00:00"),
+            dict(id=2, serial_no="A", test_timestamp="2026-12-01T10:05:00"),
+            dict(id=3, serial_no="A", test_timestamp="2026-12-11T10:00:00"),
+            dict(id=4, serial_no="A", test_timestamp="2026-12-21T09:00:00")]
+    by = {w["serial_no"]: w for w in episodes.summarize_wings(rows, 12)}
+    assert by["A"] == dict(serial_no="A", count=3, first="2026-12-01T10:00:00", last="2026-12-21T09:00:00",
+                           avg_interval_days=10, last_id=4)
+    assert by["B"]["count"] == 1 and by["B"]["avg_interval_days"] is None and by["B"]["last_id"] == 5
