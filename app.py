@@ -1,6 +1,8 @@
 """SmartWing test retrieval web app.  Start with:  python app.py"""
 import logging
+import logging.handlers
 import os
+import sys
 from datetime import datetime
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
@@ -8,7 +10,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, ur
 import models
 import report
 import sync
-from config import load_config
+from config import BASE_DIR, load_config
 
 PAGE_SIZE = 100
 
@@ -102,7 +104,14 @@ def create_app(config=None, start_scheduler=True):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Log to smartwing.log (rotated) so problems are visible when running with no
+    # window (start-hidden.vbs); also to the console when there is one.
+    handlers = [logging.handlers.RotatingFileHandler(
+        BASE_DIR / "smartwing.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")]
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(message)s")
     application = create_app()
     cfg = application.config["SW"]
     if not cfg["jigs"]:

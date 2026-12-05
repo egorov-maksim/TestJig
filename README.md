@@ -42,6 +42,14 @@ Start the app:
 
 On Windows you can double-click `start.bat` instead: it starts the app and opens the browser.
 
+### Running without a window (Windows)
+
+Double-click `start-hidden.vbs` to run the app invisibly, then open http://127.0.0.1:5000
+(bookmark it). To start it automatically at login, put a shortcut to `start-hidden.vbs`
+in the Startup folder (`Win+R`, then `shell:startup`). Double-click `stop.bat` to stop it.
+Errors and sync problems are written to `smartwing.log` in the app folder. Use `start.bat`
+instead when troubleshooting, since it shows output live.
+
 Open http://127.0.0.1:5000. The first sync imports all history, which may take a few
 seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` in
 `config.json` (there is no login, so only do this on a trusted network).
