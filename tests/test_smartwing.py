@@ -403,3 +403,40 @@ def test_one_failure_with_retests_says_so(cfg):
     tid = _add(cfg, "WRETEST", "2026-12-01T10:30:00")
     html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
     assert "1 failure/replacement (2 tests)" in html and "voltage-chart" in html
+
+
+# ---- Repeat wings page -----------------------------------------------------------
+
+def _wing_setup(cfg):
+    sync.sync_all(cfg)
+    for d in ("2026-12-01", "2026-12-10", "2026-12-20"):
+        a_last = _add(cfg, "WAAA", f"{d}T10:00:00")
+    for d in ("2026-12-10", "2026-12-12"):
+        _add(cfg, "WBBB", f"{d}T10:00:00")
+    _add(cfg, "WCCC", "2026-12-12T10:00:00")
+    return a_last, create_app(cfg, start_scheduler=False).test_client()
+
+
+def test_wings_page_ranks_by_count(cfg):
+    a_last, c = _wing_setup(cfg)
+    html = c.get("/wings").get_data(as_text=True)
+    assert html.index("WAAA") < html.index("WBBB") < html.index("W26738")   # 3, then 2 (newest first)
+    assert "WCCC" not in html and "W34222" not in html                     # a single failure/replacement is not listed
+    assert f'href="/test/{a_last}"' in html                                 # links to the wing's last test
+    assert "every ~10 days" in html or "~10 days" in html
+    lowered = html.lower()
+    assert "visit" not in lowered and "returned" not in lowered
+
+
+def test_wings_min_param(cfg):
+    _a, c = _wing_setup(cfg)
+    three = c.get("/wings?min=3").get_data(as_text=True)
+    assert "WAAA" in three and "WBBB" not in three
+    for bad in ("abc", "0", "-4", ""):
+        assert "WBBB" in c.get(f"/wings?min={bad}").get_data(as_text=True), bad
+
+
+def test_wings_empty_state_and_nav_link(cfg):
+    _a, c = _wing_setup(cfg)
+    assert "No wings with 50 or more failures/replacements" in c.get("/wings?min=50").get_data(as_text=True)
+    assert 'href="/wings"' in c.get("/").get_data(as_text=True)

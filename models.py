@@ -144,6 +144,17 @@ def all_test_stubs(conn):
     return conn.execute("SELECT id, serial_no, test_timestamp FROM tests").fetchall()
 
 
+def tests_by_ids(conn, ids):
+    """``{id: row}`` for the given test ids."""
+    found = {}
+    ids = list(dict.fromkeys(ids))
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for row in conn.execute(f"SELECT * FROM tests WHERE id IN ({','.join('?' * len(chunk))})", chunk):
+            found[row["id"]] = row
+    return found
+
+
 def get_test(conn, test_id):
     return conn.execute(f"{_SELECT} WHERE t.id = ?", (test_id,)).fetchone()
 

@@ -75,6 +75,7 @@ def create_app(config=None, start_scheduler=True):
             "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
             "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
             "interval": cfg["sync_interval_seconds"],
+            "gap_hours": gap_hours,
             "warnings_for": warnings_for,
             "analysis_for": analysis_for,
             "voltage_chart": lambda an: charts.voltage_chart(an, warning_settings),
@@ -88,6 +89,18 @@ def create_app(config=None, start_scheduler=True):
         rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
         preload([r["serial_no"] for r in rows])
         return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more)
+
+    @app.route("/wings")
+    def wings():
+        """Wings ranked by how many failures/replacements they have had."""
+        minimum = request.args.get("min", 2, type=int)
+        if minimum < 1:
+            minimum = 2
+        found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), gap_hours)
+                 if w["count"] >= minimum]
+        found.sort(key=lambda w: (w["count"], w["last"]), reverse=True)
+        last_rows = models.tests_by_ids(db(), [w["last_id"] for w in found])
+        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum)
 
     @app.route("/test/<int:test_id>")
     def detail(test_id):
