@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 DEFAULTS = {
     "database": "smartwing.db",
-    "sync_interval_seconds": 120,
+    "sync_interval_seconds": 15,
     "host": "127.0.0.1",
     "port": 5000,
     "remote_dir": "/PALM/Files/Activity",
