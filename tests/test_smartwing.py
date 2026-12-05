@@ -115,15 +115,18 @@ def test_ifs_report_has_all_parameters_and_no_blank_lines(cfg):
                   "Test system - Hardware version"):
         assert f"\n{label.ljust(32)}: " in text, label
     assert "Free" not in text
-    assert all(l[32:34] == ": " for l in text.splitlines())  # one parameter per line, labels 32 wide
+    assert all(l[32] == ":" for l in text.splitlines())  # one parameter per line, labels 32 wide
     assert "Battery voltage                 : 16.12" in text
 
 
-def test_ifs_report_skips_empty_values(cfg):
+def test_ifs_report_keeps_blank_parameters(cfg):
     sync.sync_all(cfg)
     conn = models.connect(cfg["database"])
     row = conn.execute("SELECT * FROM tests WHERE serial_no='W34505'").fetchone()
-    assert "Charge current [mA]" not in report.ifs_report(row)  # blank in this record
+    lines = report.ifs_report(row).splitlines()
+    assert "Charge current [mA]             :" in lines  # blank in this record, still listed
+    assert "User name                       :" in lines
+    assert len(lines) == 31  # 37 columns minus 6 unnamed "Free" columns
 
 
 def test_pass_fail_from_approvals(cfg):

@@ -49,8 +49,8 @@ seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` 
 - **Home**: all tests from both jigs in one list, newest first.
 - **Search**: any part of the serial (`W39457` or `39457`) across all history.
 - **Detail**: click a serial. **COPY FOR IFS** copies every parameter of that test
-  (one line each, `Battery voltage                 : 16.35`). Empty parameters
-  are left out. The history panel lists every test of that wing; click one to open it.
+  (one line each, `Battery voltage                 : 16.35`). Blank values are
+  kept. The history panel lists every test of that wing; click one to open it.
 - **Sync now** fetches immediately. The footer shows when each jig last synced, or why it failed.
 
 ## PASS / FAIL

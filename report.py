@@ -14,14 +14,14 @@ APPROVAL_COLUMNS = [
 
 
 def ifs_report(row):
-    """Every non-empty parameter of the test, in file order, one per line.
+    """Every parameter of the test, in file order, one per line (blank values included).
 
     Each line is the padded label, a colon and the value: ``Battery voltage : 16.35``.
+    Unnamed "Free" placeholder columns are not parameters and are left out.
     """
     return "\n".join(
-        f"{name.ljust(LABEL_WIDTH)}: {value}"
+        f"{name.ljust(LABEL_WIDTH)}: {value}".rstrip()
         for name, value in models.fields(row)
-        if value != ""
     )
 
 
