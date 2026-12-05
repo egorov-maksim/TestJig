@@ -167,7 +167,11 @@ if __name__ == "__main__":
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(message)s")
-    application = create_app()
+    try:
+        application = create_app()
+    except Exception:
+        logging.exception("SmartWing failed to start")
+        raise
     cfg = application.config["SW"]
     if not cfg["jigs"]:
         logging.warning("No jigs configured (config.json missing?). Showing stored data only.")
