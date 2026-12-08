@@ -520,3 +520,13 @@ def test_wings_paging_and_min_zero(cfg):
     assert "WSINGLE" not in p1 + p2
     assert "WSINGLE" in c.get("/wings?min=0").get_data(as_text=True) or "WSINGLE" in c.get("/wings?min=0&page=2").get_data(as_text=True)
     assert "WSINGLE" not in c.get("/wings?min=abc").get_data(as_text=True) + c.get("/wings?min=abc&page=2").get_data(as_text=True)
+
+
+def test_latest_endpoint_changes_when_tests_arrive(cfg):
+    import app as appmod, sync
+    c = appmod.create_app(cfg, start_scheduler=False).test_client()
+    assert c.get("/api/latest").get_json() == {"id": 0}
+    assert 'id="live"' in c.get("/").get_data(as_text=True)
+    sync.sync_all(cfg)
+    assert c.get("/api/latest").get_json()["id"] > 0
+    assert 'id="live"' not in c.get("/?page=2").get_data(as_text=True)
