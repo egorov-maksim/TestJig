@@ -3,20 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}SmartWing Tests{% endblock %}</title>
+  <title>{% block title %}SmartWing Test{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body>
 <nav class="navbar bg-body-tertiary border-bottom mb-3">
   <div class="container">
-    <a class="navbar-brand fw-semibold" href="{{ url_for('index') }}">SmartWing Tests</a>
+    <a class="navbar-brand fw-bold text-primary brand-home" href="{{ url_for('index') }}" title="Go to the main list of tests">&#8962; SmartWing Test</a>
     <form class="d-flex flex-grow-1 mx-3 search" action="{{ url_for('index') }}" method="get">
       <input class="form-control" type="search" name="q" value="{{ q|default('') }}"
              placeholder="Search wing serial, e.g. W39457 or 39457" autofocus>
       <button class="btn btn-primary ms-2" type="submit">Search</button>
     </form>
-    <a class="btn btn-link" href="{{ url_for('wings') }}">Repeat wings</a>
     <form action="{{ url_for('sync_now') }}" method="post">
       <button class="btn btn-outline-secondary" type="submit" title="Fetch new tests from the jigs now">Sync now</button>
     </form>
@@ -31,6 +30,7 @@
 </main>
 
 <footer class="container text-muted small my-4">
+  <div class="mb-2"><a class="text-muted subtle-link" href="{{ url_for('wings') }}">List of frequently repaired or tested wings</a></div>
   {% for jig, st in jig_status %}
     <span class="me-3">
       <span class="dot {{ 'dot-bad' if (st and st['last_error']) or not st else 'dot-ok' }}"></span>

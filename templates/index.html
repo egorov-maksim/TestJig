@@ -7,13 +7,13 @@
     {% if q %}No tests found for “{{ q }}”.{% else %}No tests imported yet. They appear here after the first sync.{% endif %}
   </p>
 {% else %}
-<table class="table table-hover align-middle">
+<table class="table table-hover align-middle sortable">
   <thead><tr><th>Date</th><th>Time</th><th>Serial</th><th>Result</th><th>Firmware</th><th>Jig</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
-      <td class="text-muted">{{ r['test_timestamp']|day }}</td>
-      <td>{{ r['test_timestamp']|hhmm }}</td>
+      <td class="text-muted" data-sort="{{ r['test_timestamp'] }}">{{ r['test_timestamp']|day }}</td>
+      <td data-sort="{{ r['test_timestamp'][11:] }}">{{ r['test_timestamp']|hhmm }}</td>
       <td><a class="fw-semibold" href="{{ url_for('detail', test_id=r['id']) }}">{{ r['serial_no'] }}</a></td>
       <td>{% include "_badge.html" %} {% include "_marker.html" %}</td>
       <td class="text-muted">{{ r['firmware_version'] or '' }}</td>

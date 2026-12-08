@@ -202,6 +202,8 @@ def test_detail_page_has_copy_button_report_and_history(cfg):
 
 def test_sync_now_button(cfg):
     c = create_app(cfg, start_scheduler=False).test_client()
+    r = c.post("/sync", headers={"Referer": "/wings"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/")   # always back to the main list
     r = c.post("/sync", follow_redirects=True)
     assert r.status_code == 200 and "Sync finished" in r.get_data(as_text=True)
     assert count(cfg) == 22
@@ -439,7 +441,19 @@ def test_wings_min_param(cfg):
 def test_wings_empty_state_and_nav_link(cfg):
     _a, c = _wing_setup(cfg)
     assert "No wings with 50 or more failures/replacements" in c.get("/wings?min=50").get_data(as_text=True)
-    assert 'href="/wings"' in c.get("/").get_data(as_text=True)
+    home = c.get("/").get_data(as_text=True)
+    assert 'href="/wings"' in home and "List of frequently repaired or tested wings" in home
+    assert "Repeat wings" not in home
+
+
+def test_main_list_links_and_sortable_tables(cfg):
+    a_last, c = _wing_setup(cfg)
+    home = c.get("/").get_data(as_text=True)
+    assert "text-primary" in re.search(r'<a class="navbar-brand[^>]*>', home).group(0)
+    assert 'table-hover align-middle sortable' in home
+    for url in (f"/test/{a_last}", "/wings"):
+        html = c.get(url).get_data(as_text=True)
+        assert "Go to main list" in html and "sortable" in html, url
 
 
 def test_history_is_a_collapsed_panel_below_the_report(cfg):

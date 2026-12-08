@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ row['serial_no'] }} – SmartWing Tests{% endblock %}
+{% block title %}{{ row['serial_no'] }} – SmartWing Test{% endblock %}
 {% block content %}
 {% set r = row %}
 <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
   <h1 class="h3 mb-0">{{ row['serial_no'] }}</h1>
   {% include "_badge.html" %}
   <span class="text-muted">{{ row['test_timestamp']|replace('T', ' ') }} · {{ jig_names.get(row['source_ip'], row['source_ip']) }}</span>
-  <a class="ms-auto small" href="{{ url_for('index') }}">← Latest tests</a>
+  <a class="ms-auto btn btn-outline-primary btn-sm" href="{{ url_for('index') }}">← Go to main list</a>
 </div>
 
 {% include "_warnings.html" %}

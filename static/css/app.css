@@ -31,3 +31,11 @@ pre.report {
 .failure-table tr.active-test td { background: #e7f1ff; }
 .history-summary { cursor: pointer; }
 .history-card[open] > .history-summary { border-bottom: 1px solid rgba(0,0,0,.125); }
+.brand-home { font-size: 1.35rem; }
+.brand-home:hover { text-decoration: underline; }
+.subtle-link { font-size: .8rem; opacity: .7; text-decoration: none; }
+.subtle-link:hover { opacity: 1; text-decoration: underline; }
+.sort-header { cursor: pointer; user-select: none; white-space: nowrap; }
+.sort-header::after { content: " ↕"; color: #adb5bd; font-size: .8em; }
+.sort-header[data-dir="asc"]::after { content: " ▲"; color: #0d6efd; }
+.sort-header[data-dir="desc"]::after { content: " ▼"; color: #0d6efd; }

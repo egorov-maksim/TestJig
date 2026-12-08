@@ -137,7 +137,7 @@ def create_app(config=None, start_scheduler=True):
             if errors:
                 flash("Sync problem: " + "; ".join(f"{jig_names.get(h, h)}: {e}" for h, e in errors.items()), "danger")
             flash(f"Sync finished: {new} new test(s).", "success")
-        return redirect(request.referrer or url_for("index"))
+        return redirect(url_for("index"))
 
     @app.errorhandler(404)
     def not_found(_e):
