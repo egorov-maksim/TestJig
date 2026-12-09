@@ -112,7 +112,7 @@ def test_parse_version():
 def test_mac_changed_message():
     (w,) = alerts.evaluate(row(prev_mac="0005BE0001004D51"), DEFAULT)
     assert (w.level, w.code) == ("amber", "mac_changed")
-    assert w.message == ("MAC address differs from the previous test of this wing. "
+    assert w.message == ("PCB changed since the previous test of this wing (new MAC address). "
                          "Confirm the correct serial number is assigned.")
 
 

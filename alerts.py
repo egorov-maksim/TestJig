@@ -72,7 +72,7 @@ def evaluate(row, settings, context=None):
     if settings["mac_change"] and mac and previous and mac.upper() != previous.upper():
         found.append(Warning(
             AMBER, "mac_changed",
-            "MAC address differs from the previous test of this wing. "
+            "PCB changed since the previous test of this wing (new MAC address). "
             "Confirm the correct serial number is assigned."))
 
     for column, rule, label in (("battery_voltage", "battery_voltage", "battery"),

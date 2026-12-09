@@ -31,7 +31,7 @@ Add warnings to each test, with plain instructions on what to do.
 |---|---|---|---|
 | Old firmware | red | firmware older than `firmware_min` (1.03.01) | This wing will not read on SmartCage. Ask Observers to upgrade the firmware. |
 | Firmware unknown | amber | firmware blank or not a version number | Firmware version not readable. Check the wing. |
-| MAC changed | amber | MAC differs from the previous test of the same serial (any jig, by timestamp) | MAC address differs from the previous test of this wing. Confirm the correct serial number is assigned. |
+| MAC changed | amber | MAC differs from the previous test of the same serial (any jig, by timestamp) | PCB changed since the previous test of this wing (new MAC address). Confirm the correct serial number is assigned. |
 | Battery voltage | red / amber | at or below `red_at_or_below` (13.5 V) / below `amber_below` (15 V) | Low battery voltage (x V). |
 | Return voltage | red / amber | same limits, set separately | Low return voltage (x V). |
 | High humidity | amber | above `humidity_above` (50 %) | Humidity x%. Try drying the wing, then inspect the PCB for signs of corrosion. |

@@ -263,7 +263,7 @@ import re  # noqa: E402
 
 from config import resolve_warnings  # noqa: E402
 
-MAC_MSG = "MAC address differs from the previous test of this wing."
+MAC_MSG = "PCB changed since the previous test of this wing (new MAC address)."
 
 
 def _id(cfg, serial, ts):
