@@ -66,12 +66,17 @@ seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` 
 ## PASS / FAIL
 
 Set `pass_requires` in `config.json` to the approval flags that must all be 1 for a PASS.
-The default is all four. Allowed names: `communication_approved`, `calibration_approved`,
-`power_approved`, `environmental_approved`. For example, to ignore the environmental sensors:
+Allowed names: `communication_approved`, `calibration_approved`, `power_approved`,
+`environmental_approved`. The default is the first three:
 
 ```json
 "pass_requires": ["communication_approved", "calibration_approved", "power_approved"]
 ```
+
+`environmental_approved` is left out on purpose. The jig fails it when humidity is above 50 % or
+the sensor is not reading, and in the real history that was nothing else (no temperature-only
+failures). High humidity is not a fault in itself, so both only get an amber warning instead
+(see Warnings). Add `environmental_approved` back to make them FAIL again.
 
 Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 
@@ -150,7 +155,7 @@ use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only
 | `sync_interval_seconds` | `15` | Background sync period |
 | `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
-| `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
+| `pass_requires` | communication, calibration, power | Flags that must be 1 for PASS (see above) |
 | `warnings` | see Warnings | Limits for the warnings (all optional) |
 | `failure_gap_hours` | `12` | Tests of a wing closer together than this are one failure/replacement |
 | `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |

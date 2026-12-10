@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -252,3 +253,11 @@ def test_new_warnings_sort_after_red():
     ws = alerts.evaluate(row(battery_voltage=13.0), DEFAULT, ctx(4, [("battery_voltage", 1, "2026-12-01")]))
     assert [w.level for w in ws] == ["red", "amber", "amber"]
     assert ws[0].code == "battery_voltage"
+
+
+def test_environmental_not_in_pass_by_default(tmp_path):
+    # Humidity only gets a warning: the jig's environmental flag does not decide PASS/FAIL.
+    assert load_config(tmp_path / "missing.json")["pass_requires"] == \
+        ["communication_approved", "calibration_approved", "power_approved"]
+    example = json.loads((Path(__file__).resolve().parent.parent / "config.example.json").read_text())
+    assert "environmental_approved" not in example["pass_requires"]

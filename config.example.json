@@ -6,7 +6,7 @@
   "remote_dir": "/PALM/Files/Activity",
   "file_pattern": "Activity_Test_*.txt",
   "failure_gap_hours": 12,
-  "pass_requires": ["communication_approved", "calibration_approved", "power_approved", "environmental_approved"],
+  "pass_requires": ["communication_approved", "calibration_approved", "power_approved"],
   "warnings": {
     "firmware_min": "1.03.01",
     "mac_change": true,

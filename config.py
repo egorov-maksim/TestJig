@@ -21,11 +21,12 @@ DEFAULTS = {
     "file_pattern": "Activity_Test_*.txt",
     "jigs": [],
     # Approval columns that must all be 1 for a PASS. [] hides PASS/FAIL badges.
+    # environmental_approved is left out: the jig fails it for humidity above 50 % or a sensor
+    # that is not reading, and both only get an amber warning (see "warnings").
     "pass_requires": [
         "communication_approved",
         "calibration_approved",
         "power_approved",
-        "environmental_approved",
     ],
     # A test more than this many hours after the previous test of the same wing starts a
     # new failure/replacement; closer tests are retests of the same one.
