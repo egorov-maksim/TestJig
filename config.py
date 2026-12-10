@@ -43,10 +43,33 @@ DEFAULTS = {
         # Amber when the same voltage issue happened in an earlier failure/replacement.
         # true = any level; "red" = only red-level issues count; false/null = off.
         "repeat_issue": True,
+        # Battery capacity in %: red/amber below these.
+        "battery_capacity": {"red_below": 20, "amber_below": 80},
+        # Current draw in mA, as a size (the jig writes it negative): red/amber above these.
+        "current_draw": {"red_above": 100, "amber_above": 60},
+        # Charge current in mA: red below 0 (the battery drains instead of charging), amber
+        # below 40. A blank charge current (not measured) gives no warning.
+        "charge_current": {"red_below": 0, "amber_below": 40},
+        # Amber when LQI (radio link quality) is below this.
+        "lqi_below": 85,
+        # Amber when any calibration offset is larger than this many degrees (either sign).
+        # Off by default: set it once the jig's own limit is known.
+        "calibration_offset_above": None,
     },
 }
 
 VOLTAGE_LEVELS = ("red_at_or_below", "amber_below")
+
+# Two-level rules: rule name -> its level keys (the red one first).
+LEVEL_RULES = {
+    "battery_voltage": VOLTAGE_LEVELS,
+    "return_voltage": VOLTAGE_LEVELS,
+    "battery_capacity": ("red_below", "amber_below"),
+    "current_draw": ("red_above", "amber_above"),
+    "charge_current": ("red_below", "amber_below"),
+}
+# One-number rules (amber only).
+SINGLE_RULES = ("humidity_above", "lqi_below", "calibration_offset_above")
 
 
 def _number(value, where):
@@ -81,24 +104,22 @@ def resolve_warnings(user):
         raise ValueError(f"config.json warnings.mac_change must be true or false, got {mac!r}")
     out["mac_change"] = bool(mac)
 
-    for rule in ("battery_voltage", "return_voltage"):
+    for rule, levels in LEVEL_RULES.items():
         given = user.get(rule, {})
         if given is None or given is False:
-            given = {name: None for name in VOLTAGE_LEVELS}
+            given = {name: None for name in levels}
         if not isinstance(given, dict):
-            raise ValueError(f"config.json warnings.{rule} must be an object with {VOLTAGE_LEVELS}")
-        bad = sorted(set(given) - set(VOLTAGE_LEVELS))
+            raise ValueError(f"config.json warnings.{rule} must be an object with {levels}")
+        bad = sorted(set(given) - set(levels))
         if bad:
-            raise ValueError(f"config.json warnings.{rule} has unknown key(s) {bad}; allowed: {list(VOLTAGE_LEVELS)}")
+            raise ValueError(f"config.json warnings.{rule} has unknown key(s) {bad}; allowed: {list(levels)}")
         out[rule] = {
             name: _number(given[name], f"{rule}.{name}") if name in given else defaults[rule][name]
-            for name in VOLTAGE_LEVELS
+            for name in levels
         }
 
-    out["humidity_above"] = (
-        _number(user["humidity_above"], "humidity_above")
-        if "humidity_above" in user else defaults["humidity_above"]
-    )
+    for rule in SINGLE_RULES:
+        out[rule] = _number(user[rule], rule) if rule in user else defaults[rule]
     ff = user.get("frequent_failures", defaults["frequent_failures"])
     if ff is None or ff is False:
         out["frequent_failures"] = None

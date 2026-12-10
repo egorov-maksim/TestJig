@@ -104,6 +104,56 @@ function LevelHeading({level, label}: {level: 'red' | 'amber'; label: string}) {
   );
 }
 
+/** One rule with a red and an amber limit, each with its own on/off switch. */
+function LevelFields<K extends string>({
+  title,
+  description,
+  limits,
+  red,
+  amber,
+  units,
+  step = 0.1,
+  onChange,
+  isReadOnly,
+}: {
+  title: string;
+  description?: string;
+  limits: Record<K, number | null>;
+  red: {key: K; label: string; fallback: number};
+  amber: {key: K; label: string; fallback: number};
+  units: string;
+  step?: number;
+  onChange: (limits: Record<K, number | null>) => void;
+  isReadOnly: boolean;
+}) {
+  return (
+    <VStack gap={3}>
+      <VStack gap={1}>
+        <Text weight="semibold">{title}</Text>
+        {description != null && (
+          <Text type="supporting" color="secondary">
+            {description}
+          </Text>
+        )}
+      </VStack>
+      <HStack gap={8} wrap="wrap">
+        {[red, amber].map(level => (
+          <OptionalNumber
+            key={level.key}
+            label={level.label}
+            value={limits[level.key]}
+            onChange={v => onChange({...limits, [level.key]: v})}
+            fallback={level.fallback}
+            units={units}
+            step={step}
+            isReadOnly={isReadOnly}
+          />
+        ))}
+      </HStack>
+    </VStack>
+  );
+}
+
 function VoltageFields({
   title,
   limits,
@@ -116,27 +166,15 @@ function VoltageFields({
   isReadOnly: boolean;
 }) {
   return (
-    <VStack gap={3}>
-      <Text weight="semibold">{title}</Text>
-      <HStack gap={8} wrap="wrap">
-        <OptionalNumber
-          label="Red at or below"
-          value={limits.red_at_or_below}
-          onChange={v => onChange({...limits, red_at_or_below: v})}
-          fallback={13.5}
-          units="V"
-          isReadOnly={isReadOnly}
-        />
-        <OptionalNumber
-          label="Amber below"
-          value={limits.amber_below}
-          onChange={v => onChange({...limits, amber_below: v})}
-          fallback={15}
-          units="V"
-          isReadOnly={isReadOnly}
-        />
-      </HStack>
-    </VStack>
+    <LevelFields
+      title={title}
+      limits={limits}
+      red={{key: 'red_at_or_below', label: 'Red at or below', fallback: 13.5}}
+      amber={{key: 'amber_below', label: 'Amber below', fallback: 15}}
+      units="V"
+      onChange={v => onChange(v as VoltageLimits)}
+      isReadOnly={isReadOnly}
+    />
   );
 }
 
@@ -404,6 +442,76 @@ export default function SettingsPage() {
                   onChange={v => updateRules({return_voltage: v})}
                   isReadOnly={isReadOnly}
                 />
+              </VStack>
+            </SettingsSection>
+
+            <Divider />
+
+            <SettingsSection
+              title="Battery, power and radio"
+              isNarrow={isNarrow}
+              description="More limits on what the jig measures. Each catches something the jig's own PASS can miss, such as a nearly empty battery that still passes.">
+              <VStack gap={6}>
+                <LevelFields
+                  title="Battery capacity"
+                  limits={rules.battery_capacity}
+                  red={{key: 'red_below', label: 'Red below', fallback: 20}}
+                  amber={{key: 'amber_below', label: 'Amber below', fallback: 80}}
+                  units="%"
+                  step={1}
+                  onChange={v => updateRules({battery_capacity: v})}
+                  isReadOnly={isReadOnly}
+                />
+                <LevelFields
+                  title="Current draw"
+                  description="The size of the draw (the jig writes it as a negative number)."
+                  limits={rules.current_draw}
+                  red={{key: 'red_above', label: 'Red above', fallback: 100}}
+                  amber={{key: 'amber_above', label: 'Amber above', fallback: 60}}
+                  units="mA"
+                  step={1}
+                  onChange={v => updateRules({current_draw: v})}
+                  isReadOnly={isReadOnly}
+                />
+                <LevelFields
+                  title="Charge current"
+                  description="Red below 0 means the battery drains instead of charging. No warning when the jig did not measure it."
+                  limits={rules.charge_current}
+                  red={{key: 'red_below', label: 'Red below', fallback: 0}}
+                  amber={{key: 'amber_below', label: 'Amber below', fallback: 40}}
+                  units="mA"
+                  step={1}
+                  onChange={v => updateRules({charge_current: v})}
+                  isReadOnly={isReadOnly}
+                />
+                <VStack gap={2}>
+                  <LevelHeading level="amber" label="Weak radio link" />
+                  <OptionalNumber
+                    label="Warn when LQI is below"
+                    value={rules.lqi_below}
+                    onChange={v => updateRules({lqi_below: v})}
+                    fallback={85}
+                    step={1}
+                    min={0}
+                    isReadOnly={isReadOnly}
+                  />
+                </VStack>
+                <VStack gap={2}>
+                  <LevelHeading level="amber" label="Large calibration offset" />
+                  <Text type="supporting" color="secondary">
+                    Off until the jig's own limit is known. Checks every offset column, either sign.
+                  </Text>
+                  <OptionalNumber
+                    label="Warn above"
+                    value={rules.calibration_offset_above}
+                    onChange={v => updateRules({calibration_offset_above: v})}
+                    fallback={0.75}
+                    units="°"
+                    step={0.05}
+                    min={0}
+                    isReadOnly={isReadOnly}
+                  />
+                </VStack>
               </VStack>
             </SettingsSection>
 

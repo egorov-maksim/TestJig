@@ -202,6 +202,15 @@ export interface WarningRules {
   frequent_failures: {count: number; days: number} | null;
   /** true = any level counts as a repeat; 'red' = only red-level issues. */
   repeat_issue: boolean | 'red';
+  /** Battery capacity, %. */
+  battery_capacity: {red_below: number | null; amber_below: number | null};
+  /** Current draw, mA, as a size (the jig writes it negative). */
+  current_draw: {red_above: number | null; amber_above: number | null};
+  /** Charge current, mA. Red below 0 means the battery drains instead of charging. */
+  charge_current: {red_below: number | null; amber_below: number | null};
+  lqi_below: number | null;
+  /** Degrees, either sign. */
+  calibration_offset_above: number | null;
 }
 
 /** A jig as config.json holds it. `password` is ******** when one is saved (kept unless retyped). */

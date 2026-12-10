@@ -213,3 +213,71 @@ def test_new_warnings_sort_after_red():
     ws = alerts.evaluate(row(battery_voltage=13.0), DEFAULT, ctx(4, [("battery_voltage", 1, "2026-12-01")]))
     assert [w.level for w in ws] == ["red", "amber", "amber"]
     assert ws[0].code == "battery_voltage"
+
+
+# ---- Capacity, current draw, charge current, LQI, calibration offsets -------
+
+def _m(**values):
+    row = {"firmware_version": "1.05.06", "battery_voltage": 16.4, "return_voltage": 16.4,
+           "humidity": 30, "lqi": 100, "battery_capacity": 100, "current_draw": -40,
+           "charge_current": 52, "fields_json": "[]"}
+    row.update(values)
+    return row
+
+
+def _codes(row, **settings):
+    from alerts import evaluate
+    return [(w.level, w.code) for w in evaluate(row, resolve_warnings(settings))]
+
+
+def test_new_rules_quiet_on_a_good_test():
+    assert _codes(_m()) == []
+
+
+@pytest.mark.parametrize("values, expected", [
+    ({"battery_capacity": 1}, ("red", "battery_capacity")),
+    ({"battery_capacity": 68}, ("amber", "battery_capacity")),
+    ({"current_draw": -108}, ("red", "current_draw")),
+    ({"current_draw": -70}, ("amber", "current_draw")),
+    ({"charge_current": -60}, ("red", "charge_current")),
+    ({"charge_current": 30}, ("amber", "charge_current")),
+    ({"lqi": 80}, ("amber", "lqi")),
+])
+def test_new_rules_levels(values, expected):
+    assert _codes(_m(**values)) == [expected]
+
+
+def test_limits_are_edges_not_included():
+    assert _codes(_m(battery_capacity=80, current_draw=-60, charge_current=40, lqi=85)) == []
+    assert _codes(_m(battery_capacity=20)) == [("amber", "battery_capacity")]
+    assert _codes(_m(charge_current=0)) == [("amber", "charge_current")]
+
+
+def test_blank_charge_current_gives_no_warning():
+    assert _codes(_m(charge_current=None)) == []
+
+
+def test_calibration_offsets_off_by_default_and_either_sign():
+    fields = json.dumps([["offsets at 15 [deg]", "0.1"], ["offsets at -7.5 [deg]", "-0.9"], ["Free", ""]])
+    assert _codes(_m(fields_json=fields)) == []
+    from alerts import evaluate
+    w = evaluate(_m(fields_json=fields), resolve_warnings({"calibration_offset_above": 0.75}))
+    assert [(x.level, x.code) for x in w] == [("amber", "calibration_offset")]
+    assert "-0.9° at -7.5°" in w[0].message
+
+
+def test_new_rules_can_be_turned_off():
+    row = _m(battery_capacity=1, current_draw=-200, charge_current=-5, lqi=10)
+    assert _codes(row, battery_capacity=None, current_draw=None, charge_current=None, lqi_below=None) == []
+    assert ("amber", "battery_capacity") in _codes(row, battery_capacity={"red_below": None})
+
+
+@pytest.mark.parametrize("bad", [
+    {"battery_capacity": {"red_at_or_below": 5}},
+    {"current_draw": {"amber_above": "x"}},
+    {"lqi_below": True},
+    {"calibration_offset_above": "big"},
+])
+def test_new_rules_bad_settings_rejected(bad):
+    with pytest.raises(ValueError):
+        resolve_warnings(bad)

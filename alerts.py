@@ -2,6 +2,7 @@
 
 Named ``alerts`` (not ``warnings``) so it does not shadow Python's standard module.
 """
+import json
 import re
 from typing import NamedTuple
 
@@ -11,7 +12,8 @@ RED, AMBER = "red", "amber"
 class Warning(NamedTuple):
     level: str    # "red" or "amber"
     code: str     # firmware_old, firmware_unknown, mac_changed, battery_voltage, return_voltage,
-                  # humidity, frequent_failures, repeat_issue
+                  # humidity, frequent_failures, repeat_issue, battery_capacity,
+                  # current_draw, charge_current, lqi, calibration_offset
     message: str
 
 
@@ -50,6 +52,75 @@ def _voltage(row, column, rule, label, levels):
     return None
 
 
+def _below(value, red, amber):
+    """"red" when below ``red``, "amber" when below ``amber`` (a None limit is off)."""
+    if red is not None and value < red:
+        return RED
+    if amber is not None and value < amber:
+        return AMBER
+    return None
+
+
+def calibration_offsets(row):
+    """[(column name, degrees), ...] for the "offsets at ... [deg]" columns that hold a number."""
+    try:
+        pairs = json.loads(_get(row, "fields_json") or "[]")
+    except (TypeError, ValueError):
+        return []
+    out = []
+    for name, value in pairs:
+        if str(name).lower().startswith("offsets at"):
+            try:
+                out.append((name, float(str(value).strip())))
+            except ValueError:
+                pass
+    return out
+
+
+def _measurements(row, settings):
+    """Warnings from capacity, current draw, charge current, LQI and calibration offsets."""
+    found = []
+    capacity, lim = _get(row, "battery_capacity"), settings.get("battery_capacity")
+    if capacity is not None and lim:
+        level = _below(capacity, lim["red_below"], lim["amber_below"])
+        if level:
+            found.append(Warning(level, "battery_capacity",
+                                 f"Low battery capacity ({capacity:g} %). Check or replace the battery."))
+
+    draw, lim = _get(row, "current_draw"), settings.get("current_draw")
+    if draw is not None and lim:
+        size = abs(draw)
+        level = (RED if lim["red_above"] is not None and size > lim["red_above"]
+                 else AMBER if lim["amber_above"] is not None and size > lim["amber_above"] else None)
+        if level:
+            found.append(Warning(level, "current_draw",
+                                 f"High current draw ({size:g} mA). Check the wing for a short or a faulty board."))
+
+    charge, lim = _get(row, "charge_current"), settings.get("charge_current")
+    if charge is not None and lim:
+        level = _below(charge, lim["red_below"], lim["amber_below"])
+        if level == RED and lim["red_below"] == 0:
+            found.append(Warning(RED, "charge_current",
+                                 f"Battery not charging (charge current {charge:g} mA). Check the charging circuit."))
+        elif level:
+            found.append(Warning(level, "charge_current",
+                                 f"Low charge current ({charge:g} mA). Check the charging circuit."))
+
+    lqi, limit = _get(row, "lqi"), settings.get("lqi_below")
+    if lqi is not None and limit is not None and lqi < limit:
+        found.append(Warning(AMBER, "lqi",
+                             f"Weak radio link (LQI {lqi}). Check the antenna and its connector."))
+
+    limit = settings.get("calibration_offset_above")
+    if limit is not None:
+        worst = max(calibration_offsets(row), key=lambda p: abs(p[1]), default=None)
+        if worst and abs(worst[1]) > limit:
+            where = worst[0].replace("offsets at", "at").replace(" [deg]", "°").strip()
+            found.append(Warning(AMBER, "calibration_offset",
+                                 f"Large calibration offset ({worst[1]:g}° {where}). Consider recalibrating."))
+    return found
+
+
 def evaluate(row, settings, context=None):
     """Warnings for one test row, red first. ``settings`` is ``config.resolve_warnings()``.
 
@@ -86,6 +157,8 @@ def evaluate(row, settings, context=None):
         found.append(Warning(
             AMBER, "humidity",
             f"Humidity {humidity}%. Try drying the wing, then inspect the PCB for signs of corrosion."))
+
+    found.extend(_measurements(row, settings))
 
     frequent = settings.get("frequent_failures")
     if context and frequent and context["failures_in_window"] >= frequent["count"]:

@@ -25,6 +25,17 @@
         <tr><td>MAC (PCB) changed</td><td></td><td>{{ 'on' if rules.mac_change else limit(none) }}</td></tr>
         <tr><td>Frequent failures/replacements</td><td></td>
           <td>{% if rules.frequent_failures %}{{ rules.frequent_failures.count }} in {{ rules.frequent_failures.days }} days{% else %}{{ limit(none) }}{% endif %}</td></tr>
+        <tr><td>Battery capacity</td>
+          <td>&lt; {{ limit(rules.battery_capacity.red_below, ' %') }}</td>
+          <td>&lt; {{ limit(rules.battery_capacity.amber_below, ' %') }}</td></tr>
+        <tr><td>Current draw</td>
+          <td>&gt; {{ limit(rules.current_draw.red_above, ' mA') }}</td>
+          <td>&gt; {{ limit(rules.current_draw.amber_above, ' mA') }}</td></tr>
+        <tr><td>Charge current</td>
+          <td>&lt; {{ limit(rules.charge_current.red_below, ' mA') }}</td>
+          <td>&lt; {{ limit(rules.charge_current.amber_below, ' mA') }}</td></tr>
+        <tr><td>LQI below</td><td></td><td>{{ limit(rules.lqi_below) }}</td></tr>
+        <tr><td>Calibration offset above</td><td></td><td>{{ limit(rules.calibration_offset_above, '°') }}</td></tr>
         <tr><td>Same issue as before</td><td></td>
           <td>{% if rules.repeat_issue == 'red' %}red-level issues only{% elif rules.repeat_issue %}on{% else %}{{ limit(none) }}{% endif %}</td></tr>
       </tbody>

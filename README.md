@@ -88,6 +88,11 @@ the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL
 | Low battery voltage | red / amber | at or below / below the limits | `battery_voltage` (`13.5` / `15.0`) |
 | Low return voltage | red / amber | same | `return_voltage` (`13.5` / `15.0`) |
 | High humidity: "try drying it, inspect the PCB for corrosion" | amber | above the limit | `humidity_above` (`50`) |
+| Low battery capacity | red / amber | below the limits | `battery_capacity` (`{"red_below": 20, "amber_below": 80}`, %) |
+| High current draw | red / amber | the size of the draw above the limits (the jig writes it negative) | `current_draw` (`{"red_above": 100, "amber_above": 60}`, mA) |
+| Battery not charging / low charge current | red / amber | below the limits; red below 0 means the battery drains; no warning when not measured | `charge_current` (`{"red_below": 0, "amber_below": 40}`, mA) |
+| Weak radio link | amber | LQI below the limit | `lqi_below` (`85`) |
+| Large calibration offset | amber | any "offsets at ... [deg]" column larger than the limit, either sign | `calibration_offset_above` (`null`: off until the jig's limit is known) |
 
 Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
 it off. Put them in a `warnings` block in `config.json`, or change them on the Settings page
@@ -99,7 +104,12 @@ it off. Put them in a `warnings` block in `config.json`, or change them on the S
   "mac_change": true,
   "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
   "return_voltage": {"red_at_or_below": 13.5, "amber_below": null},
-  "humidity_above": 50
+  "humidity_above": 50,
+  "battery_capacity": {"red_below": 20, "amber_below": 80},
+  "current_draw": {"red_above": 100, "amber_above": 60},
+  "charge_current": {"red_below": 0, "amber_below": 40},
+  "lqi_below": 85,
+  "calibration_offset_above": null
 }
 ```
 
