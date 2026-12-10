@@ -176,7 +176,8 @@ def test_chart_points_lines_and_breach_classes():
     svg = chart(rows)
     assert svg.startswith("<svg") and svg.count("<circle") == 5          # 3 battery + 2 return (None skipped)
     assert svg.count("breach-red") == 1 and svg.count("breach-amber") == 1  # 13.5 red, 14.9 amber; 15.0 is fine
-    assert svg.count('class="limit-red"') == 1 and svg.count('class="limit-amber"') == 1  # shared values drawn once
+    assert svg.count('class="limit-red"') == 1   # both reds are 13.5: shared value drawn once
+    assert svg.count('class="limit-amber"') == 2  # battery 15.0 and return 14.0
     assert svg.count('class="divider"') == 1                              # two failures/replacements
     assert "2026-12-01" in svg and "2026-12-10" in svg
     assert "battery 13.5 V" in svg and "return 16.4 V" in svg

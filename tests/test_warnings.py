@@ -13,13 +13,14 @@ def test_defaults_when_missing():
     assert w["firmware_min"] == "1.03.01"
     assert w["mac_change"] is True
     assert w["battery_voltage"] == {"red_at_or_below": 13.5, "amber_below": 15.0}
-    assert w["return_voltage"] == {"red_at_or_below": 13.5, "amber_below": 15.0}
+    assert w["return_voltage"] == {"red_at_or_below": 13.5, "amber_below": 14.0}
+    assert w["sensor_not_reading"] is True
 
 
 def test_override_one_level_keeps_other():
     w = resolve_warnings({"battery_voltage": {"amber_below": 14}})
     assert w["battery_voltage"] == {"red_at_or_below": 13.5, "amber_below": 14}
-    assert w["return_voltage"]["amber_below"] == 15.0  # other rule untouched
+    assert w["return_voltage"]["amber_below"] == 14.0  # other rule untouched
 
 
 def test_null_disables_rule_and_level():
@@ -40,6 +41,8 @@ def test_null_disables_rule_and_level():
     {"firmware_min": "abc"},
     {"firmware_min": 1.03},
     {"mac_change": "yes"},
+    {"sensor_not_reading": "yes"},
+    {"sensor_not_reading": 1},
     {"battery_voltage": 15},
     {"battery_voltage": {"amber_below": "x"}},
 ])
@@ -69,7 +72,7 @@ DEFAULT = resolve_warnings(None)
 
 def row(**kw):
     base = dict(firmware_version="1.05.06", battery_voltage=16.4, return_voltage=16.4,
-                humidity=40, mac_address="0005BE0001003D3D", prev_mac=None)
+                humidity=40, temperature=26.0, mac_address="0005BE0001003D3D", prev_mac=None)
     base.update(kw)
     return base
 
@@ -136,12 +139,48 @@ def test_battery_boundaries(v, expected):
     assert codes(row(battery_voltage=v)) == expected
 
 
-def test_return_voltage_and_messages():
-    assert codes(row(return_voltage=11.95)) == [("red", "return_voltage")]
-    assert codes(row(return_voltage=14.5)) == [("amber", "return_voltage")]
-    msgs = {w.code: w.message for w in alerts.evaluate(row(battery_voltage=13.5, return_voltage=14.5), DEFAULT)}
+@pytest.mark.parametrize("v,expected", [
+    (11.95, [("red", "return_voltage")]), (13.5, [("red", "return_voltage")]),
+    (13.51, [("amber", "return_voltage")]), (13.99, [("amber", "return_voltage")]),
+    (14.0, []), (14.5, []), (None, []),
+])
+def test_return_boundaries(v, expected):
+    assert codes(row(return_voltage=v)) == expected
+
+
+def test_return_voltage_messages():
+    msgs = {w.code: w.message for w in alerts.evaluate(row(battery_voltage=13.5, return_voltage=13.8), DEFAULT)}
     assert msgs["battery_voltage"] == "Low battery voltage (13.5 V)."
-    assert msgs["return_voltage"] == "Low return voltage (14.5 V)."
+    assert msgs["return_voltage"] == "Low return voltage (13.8 V)."
+
+
+SENSOR_MSG = "Environmental sensor not reading (humidity {h}%, temperature {t} °C). Check the sensor."
+
+
+@pytest.mark.parametrize("h,t,expected", [
+    (0, -20.0, [("amber", "sensor_not_reading")]),   # both dead: one warning, not two
+    (0, 27.0, [("amber", "sensor_not_reading")]),
+    (60, -20.0, [("amber", "sensor_not_reading"), ("amber", "humidity")]),
+    (1, 27.0, []), (40, -19.0, []), (None, None, []), (0, None, [("amber", "sensor_not_reading")]),
+])
+def test_sensor_not_reading(h, t, expected):
+    assert codes(row(humidity=h, temperature=t)) == expected
+
+
+def test_sensor_not_reading_message_and_off_switch():
+    (w,) = alerts.evaluate(row(humidity=0, temperature=-20.0), DEFAULT)
+    assert w.message == SENSOR_MSG.format(h=0, t=-20)
+    (w,) = alerts.evaluate(row(humidity=0, temperature=None), DEFAULT)
+    assert w.message == SENSOR_MSG.format(h=0, t="?")
+    off = resolve_warnings({"sensor_not_reading": False})
+    assert alerts.evaluate(row(humidity=0, temperature=-20.0), off) == []
+    assert resolve_warnings({"sensor_not_reading": None})["sensor_not_reading"] is False
+
+
+def test_row_without_temperature_column_does_not_crash():
+    r = row(humidity=40)
+    del r["temperature"]
+    assert alerts.evaluate(r, DEFAULT) == []
 
 
 @pytest.mark.parametrize("h,expected", [(50, []), (51, [("amber", "humidity")]), (31, []), (None, [])])

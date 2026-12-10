@@ -35,8 +35,12 @@ DEFAULTS = {
         "firmware_min": "1.03.01",
         "mac_change": True,
         "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-        "return_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
+        # Return voltage on healthy wings is usually ~0.6 V below battery voltage. Wings that
+        # passed with return voltage under 14 V came back with a problem much more often.
+        "return_voltage": {"red_at_or_below": 13.5, "amber_below": 14.0},
         "humidity_above": 50,
+        # Amber when humidity reads 0 % or temperature -20 °C or lower: the sensor is not reading.
+        "sensor_not_reading": True,
         # Amber when this many failures/replacements happen within this many days.
         "frequent_failures": {"count": 3, "days": 90},
         # Amber when the same voltage issue happened in an earlier failure/replacement.
@@ -79,6 +83,11 @@ def resolve_warnings(user):
     if mac is not None and not isinstance(mac, bool):
         raise ValueError(f"config.json warnings.mac_change must be true or false, got {mac!r}")
     out["mac_change"] = bool(mac)
+
+    sensor = user.get("sensor_not_reading", defaults["sensor_not_reading"])
+    if sensor is not None and not isinstance(sensor, bool):
+        raise ValueError(f"config.json warnings.sensor_not_reading must be true or false, got {sensor!r}")
+    out["sensor_not_reading"] = bool(sensor)
 
     for rule in ("battery_voltage", "return_voltage"):
         given = user.get(rule, {})

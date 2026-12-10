@@ -86,7 +86,8 @@ the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL
 | Firmware unreadable | amber | blank or not a version number | same setting |
 | MAC changed: "confirm the correct serial number is assigned" | amber | MAC differs from the previous test of the same serial (either jig) | `mac_change` (`true`) |
 | Low battery voltage | red / amber | at or below / below the limits | `battery_voltage` (`13.5` / `15.0`) |
-| Low return voltage | red / amber | same | `return_voltage` (`13.5` / `15.0`) |
+| Low return voltage | red / amber | same | `return_voltage` (`13.5` / `14.0`) |
+| Environmental sensor not reading: "check the sensor" | amber | humidity reads 0 %, or temperature reads -20 °C or lower | `sensor_not_reading` (`true`) |
 | High humidity: "try drying it, inspect the PCB for corrosion" | amber | above the limit | `humidity_above` (`50`) |
 
 Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
@@ -97,13 +98,20 @@ it off. Put them in a `warnings` block in `config.json`; restart the app after c
   "firmware_min": "1.03.01",
   "mac_change": true,
   "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-  "return_voltage": {"red_at_or_below": 13.5, "amber_below": null},
-  "humidity_above": 50
+  "return_voltage": {"red_at_or_below": 13.5, "amber_below": 14.0},
+  "humidity_above": 50,
+  "sensor_not_reading": true
 }
 ```
 
-Note: typical return voltages in the sample data are about 14.3 to 14.7 V, so the default
-amber limit of 15 V on return voltage flags many tests. Lower or disable it if that is noisy.
+The voltage limits come from the real test history (June to December 2026, about 800 wings).
+The jig's own PASS is not a reliable guide: wings that passed came back with a problem at least
+as often as wings that failed. Low voltage did predict it. Passed wings with return voltage at
+or below 13.5 V came back about twice as often as the rest, and under 14 V clearly more often;
+between 14 and 15 V the difference was small. Healthy wings read about 16.2 to 16.6 V battery
+voltage, with return voltage about 0.6 V lower. A battery voltage of exactly 13.5 V is the
+lowest the jig reports (a flat battery).
+
 Warnings are not included in the COPY FOR IFS text.
 
 ## Failures/replacements and voltage history
@@ -128,7 +136,7 @@ Two extra warnings use this:
 
 Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue` can also be
 `"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
-is quieter because the default amber limit of 15 V flags most return voltages.
+is quieter.
 
 The **Repeat wings** page (top bar) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;

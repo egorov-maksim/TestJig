@@ -11,8 +11,9 @@
     "firmware_min": "1.03.01",
     "mac_change": true,
     "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-    "return_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
+    "return_voltage": {"red_at_or_below": 13.5, "amber_below": 14.0},
     "humidity_above": 50,
+    "sensor_not_reading": true,
     "frequent_failures": {"count": 3, "days": 90},
     "repeat_issue": true
   },
