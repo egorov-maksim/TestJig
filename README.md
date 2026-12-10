@@ -161,3 +161,20 @@ pytest
 Tests use real activity files in `tests/fixtures` and a fake jig folder, so they need no
 network. Columns are matched by header name, so reordered or extra columns in a jig's
 files still import correctly.
+
+### React UI (in progress)
+
+`web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
+design system (neutral theme). It reads the same data as the Flask pages through
+`GET /api/tests` and syncs with `POST /api/sync`; the server-rendered pages are unchanged.
+Needs Node.js 20+.
+
+```bash
+npm install
+.venv/bin/python app.py       # Flask on :5000, in one terminal
+npm run dev                   # React UI on :5173, in another; /api and /test go to Flask
+npm run typecheck             # TypeScript check
+npm run build                 # production bundle in dist/
+```
+
+Agent guidance for working on it is in `AGENTS.md`.

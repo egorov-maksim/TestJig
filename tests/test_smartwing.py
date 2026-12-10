@@ -506,3 +506,52 @@ def test_wings_paging_and_min_zero(cfg):
     assert "WSINGLE" not in p1 + p2
     assert "WSINGLE" in c.get("/wings?min=0").get_data(as_text=True) or "WSINGLE" in c.get("/wings?min=0&page=2").get_data(as_text=True)
     assert "WSINGLE" not in c.get("/wings?min=abc").get_data(as_text=True) + c.get("/wings?min=abc&page=2").get_data(as_text=True)
+
+
+# ---- JSON API (used by the React UI in web/) -------------------------------
+
+def test_api_tests_is_the_home_list_as_json(cfg):
+    data = client(cfg).get("/api/tests").get_json()
+    serials = [t["serial_no"] for t in data["tests"]]
+    assert serials.index("W26738") < serials.index("W40498") < serials.index("W34505")
+    assert {t["jig"] for t in data["tests"]} == {"Jig 1", "Jig 2"}
+    assert data["page"] == 1 and data["has_more"] is False
+    assert [j["name"] for j in data["jigs"]] == ["Jig 1", "Jig 2"]
+    assert all(j["last_success"] and not j["last_error"] for j in data["jigs"])
+    w34505 = next(t for t in data["tests"] if t["serial_no"] == "W34505")
+    assert w34505["result"] == "fail"  # environmental = 0
+    assert w34505["firmware_version"] == w34505["firmware_version"].strip()
+
+
+def test_api_tests_search_matches_the_html_search(cfg):
+    c = client(cfg)
+    for q in ("W28378", "28378", "w28378"):
+        tests = c.get("/api/tests", query_string={"q": q}).get_json()["tests"]
+        assert len(tests) == 3 and {t["serial_no"] for t in tests} == {"W28378"}, q
+    assert c.get("/api/tests", query_string={"q": "%"}).get_json()["tests"] == []
+
+
+def test_api_tests_result_follows_pass_requires(cfg):
+    cfg["pass_requires"] = []
+    tests = client(cfg).get("/api/tests").get_json()["tests"]
+    assert tests and all(t["result"] is None for t in tests)
+
+
+def test_api_tests_carries_the_same_warnings_as_the_page(cfg):
+    from markupsafe import escape
+    c = client(cfg)
+    tests = c.get("/api/tests").get_json()["tests"]
+    warned = [t for t in tests if t["warnings"]]
+    assert warned
+    for t in warned:
+        html = c.get(f"/test/{t['id']}").get_data(as_text=True)
+        for w in t["warnings"]:
+            assert w["level"] in ("red", "amber")
+            assert str(escape(w["message"])) in html
+
+
+def test_api_sync_reports_new_tests(cfg):
+    c = create_app(cfg, start_scheduler=False).test_client()
+    first = c.post("/api/sync").get_json()
+    assert first["new_tests"] > 0 and first["errors"] == {}
+    assert c.post("/api/sync").get_json()["new_tests"] == 0

@@ -126,6 +126,67 @@ def create_app(config=None, start_scheduler=True):
             ifs=report.ifs_report(row),
         )
 
+    def jig_status_json():
+        status = models.get_sync_status(db())
+        out = []
+        for j in cfg["jigs"]:
+            st = status.get(j["host"])
+            out.append({
+                "name": j["name"],
+                "host": j["host"],
+                "last_success": st["last_success"] if st else None,
+                "last_error": st["last_error"] if st else None,
+            })
+        return out
+
+    @app.get("/api/tests")
+    def api_tests():
+        """The home page's list as JSON (used by the React UI in web/)."""
+        q = request.args.get("q", "").strip()
+        page = max(request.args.get("page", 1, type=int), 1)
+        rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+        preload([r["serial_no"] for r in rows])
+        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
+        tests = []
+        for r in rows:
+            verdict = report.is_pass(r, required)
+            tests.append({
+                "id": r["id"],
+                "serial_no": r["serial_no"],
+                "test_timestamp": r["test_timestamp"],
+                "product": r["product"],
+                "firmware_version": (r["firmware_version"] or "").strip() or None,
+                "mac_address": r["mac_address"],
+                "lqi": r["lqi"],
+                "battery_voltage": r["battery_voltage"],
+                "return_voltage": r["return_voltage"],
+                "battery_capacity": r["battery_capacity"],
+                "jig": jig_names.get(r["source_ip"], r["source_ip"]),
+                "result": None if verdict is None else ("pass" if verdict else "fail"),
+                "warnings": [{"level": w.level, "code": w.code, "message": w.message}
+                             for w in warnings_for(r)],
+            })
+        return {
+            "q": q,
+            "page": page,
+            "has_more": has_more,
+            "tests": tests,
+            "jigs": jig_status_json(),
+            "interval_seconds": cfg["sync_interval_seconds"],
+        }
+
+    @app.post("/api/sync")
+    def api_sync():
+        """Sync both jigs now. 409 if a sync is already running."""
+        results = sync.sync_all(cfg)
+        if results is None:
+            return {"error": "A sync is already running."}, 409
+        return {
+            "new_tests": sum(r for r in results.values() if isinstance(r, int)),
+            "errors": {jig_names.get(h, h): r for h, r in results.items() if isinstance(r, str)},
+            "jigs": jig_status_json(),
+        }
+
     @app.post("/sync")
     def sync_now():
         results = sync.sync_all(cfg)
