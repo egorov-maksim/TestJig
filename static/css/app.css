@@ -31,3 +31,5 @@ pre.report {
 .failure-table tr.active-test td { background: #e7f1ff; }
 .history-summary { cursor: pointer; }
 .history-card[open] > .history-summary { border-bottom: 1px solid rgba(0,0,0,.125); }
+.config-editor { font-family: var(--bs-font-monospace); font-size: .85rem; }
+.rules-table td:first-child { white-space: nowrap; }

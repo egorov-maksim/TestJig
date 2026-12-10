@@ -5,6 +5,8 @@ import os
 import sys
 from datetime import datetime
 
+from urllib.parse import urlparse
+
 from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 
 import alerts
@@ -13,12 +15,19 @@ import episodes
 import models
 import report
 import sync
+import config as config_file
 from config import BASE_DIR, load_config, resolve_warnings
 
 PAGE_SIZE = 100
 
 
-def create_app(config=None, start_scheduler=True):
+# Settings that the settings page applies straight away; any other change needs a restart.
+LIVE_KEYS = ("warnings", "failure_gap_hours", "pass_requires")
+RESTART_KEYS = ("jigs", "sync_interval_seconds", "remote_dir", "file_pattern", "host", "port", "database")
+
+
+def create_app(config=None, start_scheduler=True, config_path=None):
+    """``config_path`` is the file the settings page edits; by default the one load_config reads."""
     app = Flask(__name__)
     app.secret_key = os.urandom(24)  # only used for flash messages
     cfg = config or load_config()
@@ -27,15 +36,17 @@ def create_app(config=None, start_scheduler=True):
     jig_names = {j["host"]: j["name"] for j in cfg["jigs"]}
     # load_config already resolved these; resolving again is deliberate so a config dict handed
     # straight to create_app (tests, scripts) gets the same defaults and validation.
-    warning_settings = resolve_warnings(cfg.get("warnings"))
-    gap_hours = cfg.get("failure_gap_hours", 12)
+    # Kept in a dict so the settings page can change them while the app runs.
+    live = {"warnings": resolve_warnings(cfg.get("warnings")),
+            "gap_hours": cfg.get("failure_gap_hours", 12)}
+    settings_file = config_file.config_path(config_path)
 
     def analysis_for(serial):
         """Failures/replacements of one wing, worked out once per request."""
         cache = g.setdefault("analyses", {})
         if serial not in cache:
             tests = models.tests_for_serials(db(), [serial]).get(serial, [])
-            cache[serial] = episodes.analyze(tests, warning_settings, gap_hours)
+            cache[serial] = episodes.analyze(tests, live["warnings"], live["gap_hours"])
         return cache[serial]
 
     def preload(serials):
@@ -44,11 +55,11 @@ def create_app(config=None, start_scheduler=True):
         wanted = [s for s in dict.fromkeys(serials) if s not in cache]
         by_serial = models.tests_for_serials(db(), wanted)
         for serial in wanted:
-            cache[serial] = episodes.analyze(by_serial.get(serial, []), warning_settings, gap_hours)
+            cache[serial] = episodes.analyze(by_serial.get(serial, []), live["warnings"], live["gap_hours"])
 
     def warnings_for(row):
         context = analysis_for(row["serial_no"]).context.get(row["id"])
-        return alerts.evaluate(row, warning_settings, context)
+        return alerts.evaluate(row, live["warnings"], context)
 
     def db():
         if "db" not in g:
@@ -85,10 +96,11 @@ def create_app(config=None, start_scheduler=True):
             "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
             "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
             "interval": cfg["sync_interval_seconds"],
-            "gap_hours": gap_hours,
+            "gap_hours": live["gap_hours"],
+            "pass_requires": cfg.get("pass_requires", report.APPROVAL_COLUMNS),
             "warnings_for": warnings_for,
             "analysis_for": analysis_for,
-            "voltage_chart": lambda an: charts.voltage_chart(an, warning_settings),
+            "voltage_chart": lambda an: charts.voltage_chart(an, live["warnings"]),
             "worst_level": alerts.worst_level,
         }
 
@@ -105,7 +117,7 @@ def create_app(config=None, start_scheduler=True):
         """Wings ranked by how many failures/replacements they have had."""
         minimum = max(request.args.get("min", 2, type=int), 1)  # not a number: 2; below 1: 1
         page = max(request.args.get("page", 1, type=int), 1)
-        found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), gap_hours)
+        found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), live["gap_hours"])
                  if w["count"] >= minimum]
         found.sort(key=lambda w: (w["count"], w["last"]), reverse=True)
         has_more = len(found) > page * PAGE_SIZE
@@ -138,6 +150,43 @@ def create_app(config=None, start_scheduler=True):
                 flash("Sync problem: " + "; ".join(f"{jig_names.get(h, h)}: {e}" for h, e in errors.items()), "danger")
             flash(f"Sync finished: {new} new test(s).", "success")
         return redirect(request.referrer or url_for("index"))
+
+    def can_save():
+        """Only the computer running the app may change settings (there is no login), and only
+        from this app's own pages, so another website cannot post a change."""
+        if request.remote_addr not in ("127.0.0.1", "::1"):
+            return False
+        origin = request.headers.get("Origin") or request.headers.get("Referer")
+        return not origin or urlparse(origin).netloc == request.host
+
+    def render_settings(text, error=None, status=200):
+        return render_template("settings.html", text=text, error=error, rules=live["warnings"],
+                               path=settings_file, exists=settings_file.exists(),
+                               editable=request.remote_addr in ("127.0.0.1", "::1")), status
+
+    @app.route("/settings")
+    def settings():
+        """The rules in force, and config.json to edit (jig passwords hidden)."""
+        return render_settings(config_file.editable_text(settings_file))
+
+    @app.post("/settings")
+    def save_settings():
+        if not can_save():
+            abort(403)
+        text = request.form.get("config", "")
+        try:
+            new = config_file.save_text(settings_file, text)
+        except ValueError as e:
+            return render_settings(text, error=str(e), status=400)
+        for key in LIVE_KEYS:
+            cfg[key] = new[key]
+        live["warnings"], live["gap_hours"] = new["warnings"], new["failure_gap_hours"]
+        g.pop("analyses", None)
+        flash("Settings saved. Warnings, PASS/FAIL and failure grouping use them now.", "success")
+        changed = [k for k in RESTART_KEYS if new.get(k) != cfg.get(k)]
+        if changed:
+            flash("Restart the app to apply the change to: " + ", ".join(changed) + ".", "warning")
+        return redirect(url_for("settings"))
 
     @app.errorhandler(404)
     def not_found(_e):

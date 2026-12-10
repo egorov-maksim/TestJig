@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -123,8 +124,13 @@ def resolve_warnings(user):
     return out
 
 
+def config_path(path=None):
+    """The settings file: ``path``, else $SMARTWING_CONFIG, else config.json in the app folder."""
+    return Path(path or os.environ.get("SMARTWING_CONFIG") or BASE_DIR / "config.json")
+
+
 def load_config(path=None):
-    path = Path(path or os.environ.get("SMARTWING_CONFIG") or BASE_DIR / "config.json")
+    path = config_path(path)
     cfg = dict(DEFAULTS)
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
@@ -136,13 +142,91 @@ def load_config(path=None):
     gap = cfg["failure_gap_hours"]
     if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not math.isfinite(gap) or gap <= 0:
         raise ValueError(f"config.json failure_gap_hours must be a number above 0, got {gap!r}")
+    if not isinstance(cfg["pass_requires"], list):
+        raise ValueError("config.json pass_requires must be a list, e.g. [\"power_approved\"]")
     valid = {"communication_approved", "calibration_approved", "power_approved", "environmental_approved"}
     bad = [c for c in cfg["pass_requires"] if c not in valid]
     if bad:
         raise ValueError(f"config.json pass_requires has unknown name(s) {bad}; allowed: {sorted(valid)}")
+    for key in ("sync_interval_seconds", "port"):
+        v = cfg[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+            raise ValueError(f"config.json {key} must be a number above 0, got {v!r}")
+    if not isinstance(cfg["jigs"], list) or not all(isinstance(j, dict) for j in cfg["jigs"]):
+        raise ValueError("config.json jigs must be a list of {\"name\", \"host\", ...} objects")
     for jig in cfg["jigs"]:
         if "host" not in jig:
             raise ValueError("every jig in config.json needs a 'host' (its IP address)")
         jig.setdefault("name", jig["host"])
         jig.setdefault("port", 22)
+    return cfg
+
+
+# ---- Settings page --------------------------------------------------------
+
+PASSWORD_MASK = "********"
+
+
+def editable_text(path):
+    """config.json as text for the settings page, with jig passwords hidden.
+
+    When there is no config.json yet, config.example.json is shown instead (it holds no secrets).
+    """
+    path = Path(path)
+    if not path.exists():
+        return (BASE_DIR / "config.example.json").read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text  # broken by hand: show it as it is so it can be fixed here
+    if isinstance(data, dict) and isinstance(data.get("jigs"), list):
+        for jig in data["jigs"]:
+            if isinstance(jig, dict) and jig.get("password"):
+                jig["password"] = PASSWORD_MASK
+    return json.dumps(data, indent=2, ensure_ascii=False)
+
+
+def save_text(path, text):
+    """Check the edited settings and write them to ``path``; returns the loaded config.
+
+    A password left as ``********`` keeps the saved password of the jig with the same host.
+    The previous file is kept as ``config.json.bak``. Raises ValueError, writing nothing,
+    when the text is not valid settings.
+    """
+    path = Path(path)
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        line = f" (line {e.lineno}, column {e.colno})" if hasattr(e, "lineno") else ""
+        raise ValueError(f"Not valid JSON: {getattr(e, 'msg', e)}{line}") from None
+    if not isinstance(data, dict):
+        raise ValueError("The settings must be one JSON object: { ... }")
+
+    old = {}
+    if path.exists():
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            old = {}
+    old_jigs = old.get("jigs") if isinstance(old, dict) and isinstance(old.get("jigs"), list) else []
+    for jig in data.get("jigs") if isinstance(data.get("jigs"), list) else []:
+        if isinstance(jig, dict) and jig.get("password") == PASSWORD_MASK:
+            saved = next((j for j in old_jigs if isinstance(j, dict)
+                          and j.get("host") == jig.get("host") and "password" in j), None)
+            if saved is None:
+                raise ValueError(f"Jig {jig.get('name') or jig.get('host')!r}: type its password "
+                                 f"(no saved password for host {jig.get('host')!r}).")
+            jig["password"] = saved["password"]
+
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        cfg = load_config(tmp)
+    except Exception as e:  # anything load_config trips on means the settings are not usable
+        tmp.unlink()
+        raise ValueError(str(e).replace(tmp.name, path.name)) from None
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+    os.replace(tmp, path)
     return cfg

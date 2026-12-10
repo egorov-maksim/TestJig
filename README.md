@@ -90,7 +90,8 @@ the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL
 | High humidity: "try drying it, inspect the PCB for corrosion" | amber | above the limit | `humidity_above` (`50`) |
 
 Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
-it off. Put them in a `warnings` block in `config.json`; restart the app after changing it:
+it off. Put them in a `warnings` block in `config.json`, or change them on the Settings page
+(they apply at once there; after editing the file by hand, restart the app):
 
 ```json
 "warnings": {
@@ -133,6 +134,18 @@ is quieter because the default amber limit of 15 V flags most return voltages.
 The **Repeat wings** page (top bar) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;
 use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only tests seen on the two jigs are counted.
+
+## Settings page
+
+**Settings** (top bar) shows the rules in force (the warning thresholds above, the
+failure/replacement gap and what PASS needs) and lets you edit `config.json` in the browser.
+**Save** checks the settings first and saves nothing if they are wrong (the page says why).
+The previous file is kept as `config.json.bak`. Jig passwords show as `********`; leave them
+like that to keep them. Warnings, PASS/FAIL and `failure_gap_hours` apply as soon as you save;
+jigs, sync interval, host, port and database need a restart.
+
+Settings can only be saved from the computer running the app. Other computers on the
+network (with `"host": "0.0.0.0"`) see the page read-only.
 
 ## Configuration (`config.json`)
 
