@@ -110,10 +110,11 @@ it off. Put them in a `warnings` block in `config.json`; restart the app after c
 ```
 
 The voltage limits come from the real test history (June to December 2026, about 800 wings).
-The jig's own PASS is not a reliable guide: wings that passed came back with a problem at least
-as often as wings that failed. Low voltage did predict it. Passed wings with return voltage at
-or below 13.5 V came back about twice as often as the rest, and under 14 V clearly more often;
-between 14 and 15 V the difference was small. Healthy wings read about 16.2 to 16.6 V battery
+The jig's own PASS is not a reliable guide: wings that passed came back to the jig at least as
+often as wings that failed. Wings also come back for routine tests and for repairs the jig cannot
+detect, so the rates are rough, but low voltage clearly made a return more likely. Passed wings
+with return voltage at or below 13.5 V came back about twice as often as the rest, and under
+14 V clearly more often; between 14 and 15 V the difference was small. Healthy wings read about 16.2 to 16.6 V battery
 voltage, with return voltage about 0.6 V lower. A battery voltage of exactly 13.5 V is the
 lowest the jig reports (a flat battery).
 
