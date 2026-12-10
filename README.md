@@ -165,11 +165,11 @@ files still import correctly.
 ### React UI (in progress)
 
 `web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
-design system (neutral theme): the latest-tests list (`/`) and the test detail page
+design system (neutral theme): the latest-tests list (`/`), the test detail page
 (`/test/<id>`: warnings, Copy for IFS, the wing's history, failures/replacements and a
-voltage chart). It reads the same data as the Flask pages through `GET /api/tests`,
-`GET /api/tests/<id>` and `POST /api/sync`; the server-rendered pages are unchanged.
-The Wings page is still Flask only. Needs Node.js 20+.
+voltage chart) and Repeat wings (`/wings?min=3`). It reads the same data as the Flask
+pages through `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings` and
+`POST /api/sync`; the server-rendered pages are unchanged. Needs Node.js 20+.
 
 ```bash
 npm install

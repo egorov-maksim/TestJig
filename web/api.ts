@@ -104,6 +104,28 @@ export interface TestDetailResponse {
   analysis: Analysis | null;
 }
 
+/** One wing on the Repeat wings page (/api/wings). */
+export interface WingRow extends Record<string, unknown> {
+  serial_no: string;
+  /** Failures/replacements: groups of tests within gap_hours of each other. */
+  count: number;
+  first: string;
+  last: string;
+  /** null with one failure/replacement; 0 when they were on the same day. */
+  avg_interval_days: number | null;
+  last_id: number;
+  last_result: Result;
+}
+
+export interface WingsResponse {
+  min: number;
+  page: number;
+  has_more: boolean;
+  gap_hours: number;
+  /** Most failures/replacements first, then most recent. */
+  wings: WingRow[];
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   if (res.status === 404) {
@@ -131,6 +153,10 @@ export function fetchTests(q: string, page: number): Promise<TestsResponse> {
 
 export function fetchTest(id: number): Promise<TestDetailResponse> {
   return getJson(`/api/tests/${id}`);
+}
+
+export function fetchWings(min: number, page: number): Promise<WingsResponse> {
+  return getJson(`/api/wings?${new URLSearchParams({min: String(min), page: String(page)})}`);
 }
 
 export const testUrl = (id: number) => `/test/${id}`;

@@ -602,3 +602,43 @@ def test_api_test_detail_single_test_has_no_analysis(cfg):
 def test_api_test_detail_404(cfg):
     r = client(cfg).get("/api/tests/99999")
     assert r.status_code == 404 and "error" in r.get_json()
+
+
+def test_api_wings_matches_the_html_page(cfg):
+    a_last, c = _wing_setup(cfg)
+    data = c.get("/api/wings").get_json()
+    assert data["min"] == 2 and data["page"] == 1 and data["has_more"] is False
+    assert data["gap_hours"] == 12
+    serials = [w["serial_no"] for w in data["wings"]]
+    assert serials[:3] == ["WAAA", "WBBB", "W26738"]                        # same order as /wings
+    assert "WCCC" not in serials
+    waaa = data["wings"][0]
+    assert waaa["count"] == 3 and waaa["last_id"] == a_last
+    assert waaa["last_result"] in ("pass", "fail", None)
+    assert round(waaa["avg_interval_days"]) == 10
+    html = c.get("/wings").get_data(as_text=True)
+    for w in data["wings"]:
+        assert f'href="/test/{w["last_id"]}"' in html
+
+
+def test_api_wings_min_param(cfg):
+    _a, c = _wing_setup(cfg)
+    three = c.get("/api/wings?min=3").get_json()
+    assert three["min"] == 3 and [w["serial_no"] for w in three["wings"]] == ["WAAA"]
+    for bad, expected in (("abc", 2), ("0", 1), ("-4", 1), ("", 2)):
+        data = c.get(f"/api/wings?min={bad}").get_json()
+        assert data["min"] == expected, bad
+        assert "WBBB" in [w["serial_no"] for w in data["wings"]], bad
+    assert c.get("/api/wings?min=50").get_json()["wings"] == []
+
+
+def test_api_wings_paging(cfg):
+    sync.sync_all(cfg)
+    for i in range(105):
+        _add(cfg, f"WPG{i:03d}", "2026-12-01T10:00:00")
+        _add(cfg, f"WPG{i:03d}", "2026-12-05T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    p1 = c.get("/api/wings").get_json()
+    p2 = c.get("/api/wings?page=2").get_json()
+    assert len(p1["wings"]) == 100 and p1["has_more"] is True
+    assert len(p2["wings"]) == 6 and p2["has_more"] is False

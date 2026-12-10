@@ -105,14 +105,19 @@ def create_app(config=None, start_scheduler=True):
         """Wings ranked by how many failures/replacements they have had."""
         minimum = max(request.args.get("min", 2, type=int), 1)  # not a number: 2; below 1: 1
         page = max(request.args.get("page", 1, type=int), 1)
+        found, last_rows, has_more = ranked_wings(minimum, page)
+        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
+                               page=page, has_more=has_more)
+
+    def ranked_wings(minimum, page):
+        """One page of wings with ``minimum`` or more failures/replacements, most first."""
         found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), gap_hours)
                  if w["count"] >= minimum]
         found.sort(key=lambda w: (w["count"], w["last"]), reverse=True)
         has_more = len(found) > page * PAGE_SIZE
         found = found[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         last_rows = models.tests_by_ids(db(), [w["last_id"] for w in found])
-        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
-                               page=page, has_more=has_more)
+        return found, last_rows, has_more
 
     @app.route("/test/<int:test_id>")
     def detail(test_id):
@@ -225,6 +230,25 @@ def create_app(config=None, start_scheduler=True):
             "fields": [[name, value] for name, value in models.fields(row)],
             "history": [test_json(h) for h in history],
             "analysis": analysis_json(row["serial_no"], row["id"]) if len(history) >= 2 else None,
+        }
+
+    @app.get("/api/wings")
+    def api_wings():
+        """The Repeat wings page as JSON (same ``min`` and ``page`` rules as /wings)."""
+        minimum = max(request.args.get("min", 2, type=int), 1)
+        page = max(request.args.get("page", 1, type=int), 1)
+        found, last_rows, has_more = ranked_wings(minimum, page)
+        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
+        wings_out = []
+        for w in found:
+            verdict = report.is_pass(last_rows[w["last_id"]], required)
+            wings_out.append({**w, "last_result": None if verdict is None else ("pass" if verdict else "fail")})
+        return {
+            "min": minimum,
+            "page": page,
+            "has_more": has_more,
+            "gap_hours": gap_hours,
+            "wings": wings_out,
         }
 
     @app.post("/api/sync")
