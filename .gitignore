@@ -11,3 +11,6 @@ smartwing.db-wal
 smartwing.db-shm
 smartwing.log*
 .superpowers/
+
+# Node
+node_modules/
