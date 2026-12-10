@@ -1,0 +1,166 @@
+/**
+ * Types, fetchers and formatting for the Flask JSON API (app.py, `/api/...`).
+ * Field names match the `tests` table in models.py.
+ */
+
+export type Result = 'pass' | 'fail' | null;
+export type Level = 'red' | 'amber';
+
+export interface TestWarning {
+  level: Level;
+  code: string;
+  message: string;
+}
+
+export interface TestRow extends Record<string, unknown> {
+  id: number;
+  serial_no: string;
+  /** ISO local time, e.g. 2026-12-02T06:57:14. Sorts as text. */
+  test_timestamp: string;
+  product: string | null;
+  firmware_version: string | null;
+  mac_address: string | null;
+  lqi: number | null;
+  battery_voltage: number | null;
+  return_voltage: number | null;
+  battery_capacity: number | null;
+  jig: string;
+  /** null when no PASS rule is configured (`pass_requires: []`). */
+  result: Result;
+  /** Red first, as the server orders them. */
+  warnings: TestWarning[];
+}
+
+export interface JigStatus {
+  name: string;
+  host: string;
+  last_success: string | null;
+  last_error: string | null;
+}
+
+export interface TestsResponse {
+  q: string;
+  page: number;
+  has_more: boolean;
+  tests: TestRow[];
+  jigs: JigStatus[];
+  interval_seconds: number;
+}
+
+export interface SyncResponse {
+  new_tests: number;
+  errors: Record<string, string>;
+}
+
+export type VoltageCode = 'battery_voltage' | 'return_voltage';
+
+export interface Episode extends Record<string, unknown> {
+  number: number;
+  start: string;
+  end: string;
+  test_count: number;
+  last_id: number;
+  last_result: Result;
+  /** Calendar days since the previous failure/replacement ended. */
+  gap_days: number | null;
+  issues: VoltageCode[];
+  includes_current: boolean;
+}
+
+export interface VoltagePoint extends Record<string, unknown> {
+  id: number;
+  test_timestamp: string;
+  episode: number;
+  battery_voltage: number | null;
+  battery_level: Level | null;
+  return_voltage: number | null;
+  return_level: Level | null;
+}
+
+export interface VoltageLimits {
+  red_at_or_below: number | null;
+  amber_below: number | null;
+}
+
+export interface Analysis {
+  count: number;
+  span_days: number | null;
+  avg_interval_days: number | null;
+  /** Oldest first. */
+  episodes: Episode[];
+  /** Every test of the wing, oldest first. */
+  points: VoltagePoint[];
+  limits: Record<VoltageCode, VoltageLimits>;
+}
+
+export interface TestDetailResponse {
+  test: TestRow;
+  ifs_report: string;
+  /** The report's lines as [name, value], in file order. */
+  fields: [string, string][];
+  /** Newest first. */
+  history: TestRow[];
+  /** null when the wing has fewer than 2 tests. */
+  analysis: Analysis | null;
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (res.status === 404) {
+    throw new NotFoundError();
+  }
+  if (!res.ok) {
+    throw new Error(`The server answered ${res.status}.`);
+  }
+  return res.json();
+}
+
+export class NotFoundError extends Error {
+  constructor() {
+    super('Not found.');
+  }
+}
+
+export function fetchTests(q: string, page: number): Promise<TestsResponse> {
+  const params = new URLSearchParams({page: String(page)});
+  if (q !== '') {
+    params.set('q', q);
+  }
+  return getJson(`/api/tests?${params}`);
+}
+
+export function fetchTest(id: number): Promise<TestDetailResponse> {
+  return getJson(`/api/tests/${id}`);
+}
+
+export const testUrl = (id: number) => `/test/${id}`;
+
+// ============= FORMATTING =============
+
+export const day = (ts: string) => ts.slice(0, 10);
+export const hhmm = (ts: string) => ts.slice(11, 16);
+/** "2026-12-02T06:57:14" -> "2026-12-02 06:57" */
+export const stamp = (ts: string) => `${day(ts)} ${hhmm(ts)}`;
+
+export const RESULT_LABEL: Record<'pass' | 'fail', string> = {
+  pass: 'Pass',
+  fail: 'Fail',
+};
+
+export const VOLTAGE_LABEL: Record<VoltageCode, string> = {
+  battery_voltage: 'Battery voltage',
+  return_voltage: 'Return voltage',
+};
+
+export function worstLevel(warnings: TestWarning[]): Level | null {
+  if (warnings.some(w => w.level === 'red')) {
+    return 'red';
+  }
+  return warnings.length > 0 ? 'amber' : null;
+}
+
+export function measurement(value: number | null, unit = ''): string {
+  return value == null ? '—' : `${value}${unit}`;
+}
+
+export const days = (n: number) => (n === 1 ? '1 day' : `${n} days`);

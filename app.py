@@ -139,6 +139,63 @@ def create_app(config=None, start_scheduler=True):
             })
         return out
 
+    def test_json(r):
+        """One test as the React UI (web/) reads it."""
+        verdict = report.is_pass(r, cfg.get("pass_requires", report.APPROVAL_COLUMNS))
+        return {
+            "id": r["id"],
+            "serial_no": r["serial_no"],
+            "test_timestamp": r["test_timestamp"],
+            "product": r["product"],
+            "firmware_version": (r["firmware_version"] or "").strip() or None,
+            "mac_address": r["mac_address"],
+            "lqi": r["lqi"],
+            "battery_voltage": r["battery_voltage"],
+            "return_voltage": r["return_voltage"],
+            "battery_capacity": r["battery_capacity"],
+            "jig": jig_names.get(r["source_ip"], r["source_ip"]),
+            "result": None if verdict is None else ("pass" if verdict else "fail"),
+            "warnings": [{"level": w.level, "code": w.code, "message": w.message}
+                         for w in warnings_for(r)],
+        }
+
+    def analysis_json(serial, current_id):
+        """Failures/replacements and voltage points of one wing (what _history.html shows)."""
+        an = analysis_for(serial)
+        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
+        episodes_out, points = [], []
+        for ep in an.episodes:
+            verdict = report.is_pass(ep.last, required)
+            episodes_out.append({
+                "number": ep.number,
+                "start": ep.start,
+                "end": ep.end,
+                "test_count": len(ep.tests),
+                "last_id": ep.last["id"],
+                "last_result": None if verdict is None else ("pass" if verdict else "fail"),
+                "gap_days": ep.gap_days,
+                "issues": sorted(ep.issues),
+                "includes_current": any(t["id"] == current_id for t in ep.tests),
+            })
+            for t in ep.tests:
+                points.append({
+                    "id": t["id"],
+                    "test_timestamp": t["test_timestamp"],
+                    "episode": ep.number,
+                    "battery_voltage": t["battery_voltage"],
+                    "battery_level": charts._level(t["battery_voltage"], warning_settings["battery_voltage"]),
+                    "return_voltage": t["return_voltage"],
+                    "return_level": charts._level(t["return_voltage"], warning_settings["return_voltage"]),
+                })
+        return {
+            "count": an.count,
+            "span_days": an.span_days,
+            "avg_interval_days": an.avg_interval_days,
+            "episodes": episodes_out,
+            "points": points,
+            "limits": {c: warning_settings[c] for c in ("battery_voltage", "return_voltage")},
+        }
+
     @app.get("/api/tests")
     def api_tests():
         """The home page's list as JSON (used by the React UI in web/)."""
@@ -146,33 +203,28 @@ def create_app(config=None, start_scheduler=True):
         page = max(request.args.get("page", 1, type=int), 1)
         rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
         preload([r["serial_no"] for r in rows])
-        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
-        tests = []
-        for r in rows:
-            verdict = report.is_pass(r, required)
-            tests.append({
-                "id": r["id"],
-                "serial_no": r["serial_no"],
-                "test_timestamp": r["test_timestamp"],
-                "product": r["product"],
-                "firmware_version": (r["firmware_version"] or "").strip() or None,
-                "mac_address": r["mac_address"],
-                "lqi": r["lqi"],
-                "battery_voltage": r["battery_voltage"],
-                "return_voltage": r["return_voltage"],
-                "battery_capacity": r["battery_capacity"],
-                "jig": jig_names.get(r["source_ip"], r["source_ip"]),
-                "result": None if verdict is None else ("pass" if verdict else "fail"),
-                "warnings": [{"level": w.level, "code": w.code, "message": w.message}
-                             for w in warnings_for(r)],
-            })
         return {
             "q": q,
             "page": page,
             "has_more": has_more,
-            "tests": tests,
+            "tests": [test_json(r) for r in rows],
             "jigs": jig_status_json(),
             "interval_seconds": cfg["sync_interval_seconds"],
+        }
+
+    @app.get("/api/tests/<int:test_id>")
+    def api_test(test_id):
+        """The detail page as JSON: the test, its IFS report, the wing's history and analysis."""
+        row = models.get_test(db(), test_id)
+        if row is None:
+            return {"error": "No test with that id."}, 404
+        history = models.history(db(), row["serial_no"])
+        return {
+            "test": test_json(row),
+            "ifs_report": report.ifs_report(row),
+            "fields": [[name, value] for name, value in models.fields(row)],
+            "history": [test_json(h) for h in history],
+            "analysis": analysis_json(row["serial_no"], row["id"]) if len(history) >= 2 else None,
         }
 
     @app.post("/api/sync")

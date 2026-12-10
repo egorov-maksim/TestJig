@@ -1,3 +1,4 @@
+from markupsafe import escape
 import models
 import report
 import sync
@@ -538,7 +539,6 @@ def test_api_tests_result_follows_pass_requires(cfg):
 
 
 def test_api_tests_carries_the_same_warnings_as_the_page(cfg):
-    from markupsafe import escape
     c = client(cfg)
     tests = c.get("/api/tests").get_json()["tests"]
     warned = [t for t in tests if t["warnings"]]
@@ -555,3 +555,50 @@ def test_api_sync_reports_new_tests(cfg):
     first = c.post("/api/sync").get_json()
     assert first["new_tests"] > 0 and first["errors"] == {}
     assert c.post("/api/sync").get_json()["new_tests"] == 0
+
+
+def _first_id(cfg, serial):
+    conn = models.connect(cfg["database"])
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? ORDER BY test_timestamp LIMIT 1",
+                        (serial,)).fetchone()[0]
+
+
+def test_api_test_detail_matches_the_html_page(cfg):
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    data = c.get(f"/api/tests/{tid}").get_json()
+    html = c.get(f"/test/{tid}").get_data(as_text=True)
+    assert data["test"]["id"] == tid and data["test"]["serial_no"] == "W28378"
+    assert str(escape(data["ifs_report"])) in html
+    assert len(data["fields"]) == len(data["ifs_report"].splitlines())
+    assert ["SerialNo", "W28378"] in data["fields"]
+    assert [h["id"] for h in data["history"]].count(tid) == 1
+    assert len(data["history"]) == 3
+    stamps = [h["test_timestamp"] for h in data["history"]]
+    assert stamps == sorted(stamps, reverse=True)  # newest first, as on the page
+    for w in data["test"]["warnings"]:
+        assert str(escape(w["message"])) in html
+
+
+def test_api_test_detail_analysis(cfg):
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    an = c.get(f"/api/tests/{tid}").get_json()["analysis"]
+    assert an["count"] == len(an["episodes"]) >= 1
+    assert [e["number"] for e in an["episodes"]] == list(range(1, an["count"] + 1))
+    assert sum(e["test_count"] for e in an["episodes"]) == len(an["points"]) == 3
+    assert sum(e["includes_current"] for e in an["episodes"]) == 1
+    assert set(an["limits"]) == {"battery_voltage", "return_voltage"}
+    low = [p for p in an["points"] if p["return_level"]]
+    assert low and all(p["return_level"] in ("red", "amber") for p in low)
+
+
+def test_api_test_detail_single_test_has_no_analysis(cfg):
+    c = client(cfg)
+    data = c.get(f"/api/tests/{_first_id(cfg, 'W99999')}").get_json()
+    assert len(data["history"]) == 1 and data["analysis"] is None
+
+
+def test_api_test_detail_404(cfg):
+    r = client(cfg).get("/api/tests/99999")
+    assert r.status_code == 404 and "error" in r.get_json()

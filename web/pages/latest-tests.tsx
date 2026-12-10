@@ -5,8 +5,10 @@
  *
  * The data comes from the Flask app's `/api/tests` (app.py), which runs the
  * same query, PASS/FAIL rule and warnings as the server-rendered home page.
- * Search is by serial and runs on the server, over the whole history; the
+ * Serials link to the React detail page (test-detail.tsx). Search is by serial and runs on the server, over the whole history; the
  * "Failed" toggle and column sorting act on the page of tests already loaded.
+ *
+ * Types and fetchers are in ../api.ts.
  *
  * Kept from the template: one `visible` array feeds the table and every figure
  * under it; facts about the whole page (jig sync status) sit above the table
@@ -57,56 +59,19 @@ import {
   MagnifyingGlassIcon as SearchIcon,
 } from '@heroicons/react/24/outline';
 
+import {
+  fetchTests,
+  hhmm,
+  day,
+  measurement,
+  stamp,
+  testUrl,
+  worstLevel,
+} from '../api';
+import type {JigStatus, SyncResponse, TestRow, TestsResponse} from '../api';
+import {LevelDot, ResultLabel, WarningSummary} from '../components/status';
+
 // ============= DATA =============
-
-type Result = 'pass' | 'fail' | null;
-
-interface TestWarning {
-  level: 'red' | 'amber';
-  code: string;
-  message: string;
-}
-
-/** One row of `/api/tests`. Field names match the `tests` table. */
-interface TestRow extends Record<string, unknown> {
-  id: number;
-  serial_no: string;
-  /** ISO local time, e.g. 2026-12-02T06:57:14. Sorts as text. */
-  test_timestamp: string;
-  product: string | null;
-  firmware_version: string | null;
-  mac_address: string | null;
-  lqi: number | null;
-  battery_voltage: number | null;
-  return_voltage: number | null;
-  battery_capacity: number | null;
-  jig: string;
-  /** null when no PASS rule is configured (`pass_requires: []`). */
-  result: Result;
-  /** Red first, as the server orders them. */
-  warnings: TestWarning[];
-}
-
-interface JigStatus {
-  name: string;
-  host: string;
-  last_success: string | null;
-  last_error: string | null;
-}
-
-interface TestsResponse {
-  q: string;
-  page: number;
-  has_more: boolean;
-  tests: TestRow[];
-  jigs: JigStatus[];
-  interval_seconds: number;
-}
-
-interface SyncResponse {
-  new_tests: number;
-  errors: Record<string, string>;
-}
 
 type Scope = 'all' | 'fail';
 
@@ -117,41 +82,6 @@ const SCOPES: {value: Scope; label: string}[] = [
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DELAY_MS = 300;
-
-async function fetchTests(q: string, page: number): Promise<TestsResponse> {
-  const params = new URLSearchParams({page: String(page)});
-  if (q !== '') {
-    params.set('q', q);
-  }
-  const res = await fetch(`/api/tests?${params}`);
-  if (!res.ok) {
-    throw new Error(`The server answered ${res.status}.`);
-  }
-  return res.json();
-}
-
-// ============= FORMATTING =============
-
-const day = (ts: string) => ts.slice(0, 10);
-const hhmm = (ts: string) => ts.slice(11, 16);
-/** "2026-12-02T06:57:14" -> "2026-12-02 06:57" */
-const stamp = (ts: string) => `${day(ts)} ${hhmm(ts)}`;
-
-const RESULT_LABEL: Record<'pass' | 'fail', string> = {
-  pass: 'Pass',
-  fail: 'Fail',
-};
-
-function worstLevel(warnings: TestWarning[]): 'red' | 'amber' | null {
-  if (warnings.some(w => w.level === 'red')) {
-    return 'red';
-  }
-  return warnings.length > 0 ? 'amber' : null;
-}
-
-function measurement(value: number | null, unit = ''): string {
-  return value == null ? '—' : `${value}${unit}`;
-}
 
 // ============= ROW DETAIL =============
 
@@ -187,7 +117,7 @@ function SerialCell({test}: {test: TestRow}) {
 
   return (
     <>
-      <Link ref={anchorRef} href={`/test/${test.id}`} weight="semibold">
+      <Link ref={anchorRef} href={testUrl(test.id)} weight="semibold">
         {test.serial_no}
       </Link>
       {hoverCard.renderHoverCard(
@@ -217,55 +147,18 @@ function SerialCell({test}: {test: TestRow}) {
             <VStack gap={2}>
               {test.warnings.map(w => (
                 <HStack key={w.code + w.message} gap={2} vAlign="start">
-                  <StatusDot
-                    variant={w.level === 'red' ? 'error' : 'warning'}
-                    label={w.level === 'red' ? 'Serious warning' : 'Warning'}
-                  />
+                  <LevelDot level={w.level} />
                   <Text>{w.message}</Text>
                 </HStack>
               ))}
             </VStack>
           )}
-          <Link href={`/test/${test.id}`} isStandalone>
+          <Link href={testUrl(test.id)} isStandalone>
             Open report and history
           </Link>
         </VStack>,
       )}
     </>
-  );
-}
-
-function ResultCell({result}: {result: Result}) {
-  if (result == null) {
-    return <Text color="secondary">—</Text>;
-  }
-  return (
-    <HStack gap={2} vAlign="center">
-      <StatusDot
-        variant={result === 'pass' ? 'success' : 'error'}
-        label={RESULT_LABEL[result]}
-      />
-      <Text weight="medium">{RESULT_LABEL[result]}</Text>
-    </HStack>
-  );
-}
-
-function WarningsCell({warnings}: {warnings: TestWarning[]}) {
-  const level = worstLevel(warnings);
-  if (level == null) {
-    return null;
-  }
-  const more = warnings.length > 1 ? ` (+${warnings.length - 1})` : '';
-  return (
-    <HStack gap={2} vAlign="center">
-      <StatusDot
-        variant={level === 'red' ? 'error' : 'warning'}
-        label={level === 'red' ? 'Serious warning' : 'Warning'}
-      />
-      <Text maxLines={1} color="secondary">
-        {warnings[0].message + more}
-      </Text>
-    </HStack>
   );
 }
 
@@ -301,14 +194,14 @@ const columns: TableColumn<TestRow>[] = [
     header: 'Result',
     width: pixel(96),
     sortable: true,
-    renderCell: t => <ResultCell result={t.result} />,
+    renderCell: t => <ResultLabel result={t.result} />,
   },
   {
     key: 'warnings',
     header: 'Warnings',
     width: proportional(2),
     sortable: true,
-    renderCell: t => <WarningsCell warnings={t.warnings} />,
+    renderCell: t => <WarningSummary warnings={t.warnings} />,
   },
   {
     key: 'firmware_version',

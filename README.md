@@ -165,14 +165,16 @@ files still import correctly.
 ### React UI (in progress)
 
 `web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
-design system (neutral theme). It reads the same data as the Flask pages through
-`GET /api/tests` and syncs with `POST /api/sync`; the server-rendered pages are unchanged.
-Needs Node.js 20+.
+design system (neutral theme): the latest-tests list (`/`) and the test detail page
+(`/test/<id>`: warnings, Copy for IFS, the wing's history, failures/replacements and a
+voltage chart). It reads the same data as the Flask pages through `GET /api/tests`,
+`GET /api/tests/<id>` and `POST /api/sync`; the server-rendered pages are unchanged.
+The Wings page is still Flask only. Needs Node.js 20+.
 
 ```bash
 npm install
 .venv/bin/python app.py       # Flask on :5000, in one terminal
-npm run dev                   # React UI on :5173, in another; /api and /test go to Flask
+npm run dev                   # React UI on :5173, in another; /api goes to Flask
 npm run typecheck             # TypeScript check
 npm run build                 # production bundle in dist/
 ```

@@ -1,10 +1,10 @@
 import {defineConfig} from 'vite';
 
 // React UI (web/) for the SmartWing app. Data comes from the Flask app (app.py),
-// which must be running: in development Vite forwards its API and the
-// server-rendered pages it links to (test detail, static files) to Flask.
+// which must be running: Vite forwards /api to it. Every other path, such as
+// /test/<id>, is served the React app, which picks the page by path.
 const FLASK = process.env.FLASK_URL ?? 'http://127.0.0.1:5000';
-const toFlask = {'/api': FLASK, '/test': FLASK, '/static': FLASK, '/sync': FLASK};
+const toFlask = {'/api': FLASK};
 
 export default defineConfig({
   root: 'web',
