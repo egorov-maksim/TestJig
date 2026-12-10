@@ -158,6 +158,7 @@ def create_app(config=None, start_scheduler=True, config_path=None):
     def analysis_json(serial, current_id):
         """Failures/replacements and voltage points of one wing (what _history.html shows)."""
         an = analysis_for(serial)
+        w = live["warnings"]
         required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
         episodes_out, points = [], []
         for ep in an.episodes:
@@ -182,6 +183,13 @@ def create_app(config=None, start_scheduler=True, config_path=None):
                     "battery_level": charts.level(t["battery_voltage"], live["warnings"]["battery_voltage"]),
                     "return_voltage": t["return_voltage"],
                     "return_level": charts.level(t["return_voltage"], live["warnings"]["return_voltage"]),
+                    # The jig writes current draw negative; the chart and warnings use its size.
+                    "current_draw": abs(draw) if (draw := t["current_draw"]) is not None else None,
+                    "current_draw_level": (charts.level_above(abs(draw), w["current_draw"])
+                                           if draw is not None and w["current_draw"] else None),
+                    "charge_current": t["charge_current"],
+                    "charge_current_level": (charts.level_below(t["charge_current"], w["charge_current"])
+                                             if w["charge_current"] else None),
                 })
         return {
             "count": an.count,
@@ -189,7 +197,8 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             "avg_interval_days": an.avg_interval_days,
             "episodes": episodes_out,
             "points": points,
-            "limits": {c: live["warnings"][c] for c in ("battery_voltage", "return_voltage")},
+            "limits": {c: live["warnings"][c] for c in
+                       ("battery_voltage", "return_voltage", "current_draw", "charge_current")},
         }
 
     @app.get("/api/tests")

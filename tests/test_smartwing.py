@@ -492,9 +492,26 @@ def test_api_test_detail_analysis(cfg):
     assert [e["number"] for e in an["episodes"]] == list(range(1, an["count"] + 1))
     assert sum(e["test_count"] for e in an["episodes"]) == len(an["points"]) == 3
     assert sum(e["includes_current"] for e in an["episodes"]) == 1
-    assert set(an["limits"]) == {"battery_voltage", "return_voltage"}
+    assert set(an["limits"]) == {"battery_voltage", "return_voltage", "current_draw", "charge_current"}
     low = [p for p in an["points"] if p["return_level"]]
     assert low and all(p["return_level"] in ("red", "amber") for p in low)
+    # Currents: draw as a size (the jig writes it negative), charge as written.
+    draws = sorted(p["current_draw"] for p in an["points"])
+    assert draws == [24, 36, 44]
+    assert sorted(p["charge_current"] for p in an["points"] if p["charge_current"] is not None) == [48, 56]
+    first = min(an["points"], key=lambda p: p["test_timestamp"])
+    assert first["charge_current"] is None and first["charge_current_level"] is None   # not measured
+    assert all(p["current_draw_level"] is None for p in an["points"])
+
+
+def test_current_levels_follow_limits(cfg):
+    sync.sync_all(cfg)
+    c = _app(cfg)
+    an = c.get(f"/api/tests/{_first_id(cfg, 'W26738')}").get_json()["analysis"]
+    hot = [p for p in an["points"] if p["current_draw"] == 108]
+    assert hot and hot[0]["current_draw_level"] == "red"
+    drained = [p for p in an["points"] if p["charge_current"] is not None and p["charge_current"] < 0]
+    assert drained and drained[0]["charge_current_level"] == "red"
 
 
 def test_api_test_detail_single_test_has_no_analysis(cfg):

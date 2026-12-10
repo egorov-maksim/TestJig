@@ -14,6 +14,7 @@
  */
 
 import {useEffect, useMemo, useState} from 'react';
+import type {ReactNode} from 'react';
 import {useMediaQuery, useClipboard} from '@astryxdesign/core/hooks';
 import {
   Layout,
@@ -64,11 +65,13 @@ import {
 import type {
   Analysis,
   Episode,
+  Level,
   TestDetailResponse,
   TestRow,
-  VoltagePoint,
+  TrendPoint,
 } from '../api';
 import {LevelDot, ResultLabel} from '../components/status';
+import {CurrentChart, CURRENT_LABEL, hasCurrent} from '../components/CurrentChart';
 import {VoltageChart} from '../components/VoltageChart';
 
 function Bullet() {
@@ -331,7 +334,24 @@ function voltageText(value: number | null, level: 'red' | 'amber' | null) {
   );
 }
 
-const pointColumns: TableColumn<VoltagePoint>[] = [
+function currentText(value: number | null, level: Level | null, words: Record<Level, string>) {
+  if (value == null) {
+    return <Text color="secondary">—</Text>;
+  }
+  return (
+    <HStack gap={2} vAlign="center">
+      <Text hasTabularNumbers>{`${value} mA`}</Text>
+      {level && (
+        <>
+          <LevelDot level={level} />
+          <Text color="secondary">{words[level]}</Text>
+        </>
+      )}
+    </HStack>
+  );
+}
+
+const pointColumns: TableColumn<TrendPoint>[] = [
   {
     key: 'episode',
     header: '#',
@@ -358,6 +378,63 @@ const pointColumns: TableColumn<VoltagePoint>[] = [
   },
 ];
 
+const currentColumns: TableColumn<TrendPoint>[] = [
+  ...pointColumns.slice(0, 2),
+  {
+    key: 'current_draw',
+    header: `${CURRENT_LABEL.current_draw} (size)`,
+    width: proportional(1),
+    renderCell: p =>
+      currentText(p.current_draw, p.current_draw_level, {
+        red: 'Above red limit',
+        amber: 'Above amber limit',
+      }),
+  },
+  {
+    key: 'charge_current',
+    header: CURRENT_LABEL.charge_current,
+    width: proportional(1),
+    renderCell: p =>
+      currentText(p.charge_current, p.charge_current_level, {
+        red: 'Below red limit',
+        amber: 'Below amber limit',
+      }),
+  },
+];
+
+/** A heading, a Chart/Table switch, and the chosen view. */
+function TrendBlock({
+  title,
+  controlLabel,
+  chart,
+  table,
+}: {
+  title: string;
+  controlLabel: string;
+  chart: ReactNode;
+  table: ReactNode;
+}) {
+  const [view, setView] = useState<'chart' | 'table'>('chart');
+  return (
+    <VStack gap={4}>
+      <HStack vAlign="center" gap={2} wrap="wrap">
+        <StackItem size="fill">
+          <Heading level={3}>{title}</Heading>
+        </StackItem>
+        <SegmentedControl
+          label={controlLabel}
+          size="sm"
+          value={view}
+          onChange={value => setView(value as 'chart' | 'table')}>
+          <SegmentedControlItem value="chart" label="Chart" />
+          <SegmentedControlItem value="table" label="Table" />
+        </SegmentedControl>
+      </HStack>
+      {view === 'chart' ? chart : table}
+    </VStack>
+  );
+}
+
 function FailuresSection({
   analysis,
   testCount,
@@ -367,23 +444,22 @@ function FailuresSection({
   testCount: number;
   currentId: number;
 }) {
-  const [view, setView] = useState<'chart' | 'table'>('chart');
   const newestFirst = useMemo(() => [...analysis.episodes].reverse(), [analysis]);
   const currentEpisode = useTableRowStatus<Episode>({
     getStatus: ep =>
       ep.includes_current ? {color: 'accent', label: 'Includes this test'} : null,
   });
-  const currentPoint = useTableRowStatus<VoltagePoint>({
+  const currentPoint = useTableRowStatus<TrendPoint>({
     getStatus: p => (p.id === currentId ? {color: 'accent', label: 'This test'} : null),
   });
 
   return (
     <Section>
       <Collapsible
-        defaultIsOpen={false}
+        defaultIsOpen
         trigger={
           <VStack gap={0}>
-            <Heading level={2}>Failures/replacements and voltage history</Heading>
+            <Heading level={2}>Failures/replacements, voltage and current history</Heading>
             <Text color="secondary">{summary(analysis, testCount)}</Text>
           </VStack>
         }>
@@ -395,32 +471,36 @@ function FailuresSection({
             density="compact"
             plugins={{current: currentEpisode}}
           />
-          <VStack gap={4}>
-            <HStack vAlign="center" gap={2} wrap="wrap">
-              <StackItem size="fill">
-                <Heading level={3}>Battery and return voltage</Heading>
-              </StackItem>
-              <SegmentedControl
-                label="Show voltages as"
-                size="sm"
-                value={view}
-                onChange={value => setView(value as 'chart' | 'table')}>
-                <SegmentedControlItem value="chart" label="Chart" />
-                <SegmentedControlItem value="table" label="Table" />
-              </SegmentedControl>
-            </HStack>
-            {view === 'chart' ? (
-              <VoltageChart analysis={analysis} currentId={currentId} />
-            ) : (
-              <Table<VoltagePoint>
+          <TrendBlock
+            title="Battery and return voltage"
+            controlLabel="Show voltages as"
+            chart={<VoltageChart analysis={analysis} currentId={currentId} />}
+            table={
+              <Table<TrendPoint>
                 data={analysis.points}
                 columns={pointColumns}
                 idKey="id"
                 density="compact"
                 plugins={{current: currentPoint}}
               />
-            )}
-          </VStack>
+            }
+          />
+          {hasCurrent(analysis) && (
+            <TrendBlock
+              title="Current draw and charge current"
+              controlLabel="Show currents as"
+              chart={<CurrentChart analysis={analysis} currentId={currentId} />}
+              table={
+                <Table<TrendPoint>
+                  data={analysis.points}
+                  columns={currentColumns}
+                  idKey="id"
+                  density="compact"
+                  plugins={{current: currentPoint}}
+                />
+              }
+            />
+          )}
         </VStack>
       </Collapsible>
     </Section>

@@ -67,7 +67,8 @@ export interface Episode extends Record<string, unknown> {
   includes_current: boolean;
 }
 
-export interface VoltagePoint extends Record<string, unknown> {
+/** One test of the wing, as plotted in the voltage and current charts. */
+export interface TrendPoint extends Record<string, unknown> {
   id: number;
   test_timestamp: string;
   episode: number;
@@ -75,6 +76,12 @@ export interface VoltagePoint extends Record<string, unknown> {
   battery_level: Level | null;
   return_voltage: number | null;
   return_level: Level | null;
+  /** mA, as a size (the jig writes it negative). */
+  current_draw: number | null;
+  current_draw_level: Level | null;
+  /** mA; below 0 means the battery drained instead of charging. */
+  charge_current: number | null;
+  charge_current_level: Level | null;
 }
 
 export interface VoltageLimits {
@@ -89,8 +96,11 @@ export interface Analysis {
   /** Oldest first. */
   episodes: Episode[];
   /** Every test of the wing, oldest first. */
-  points: VoltagePoint[];
-  limits: Record<VoltageCode, VoltageLimits>;
+  points: TrendPoint[];
+  limits: Record<VoltageCode, VoltageLimits> & {
+    current_draw: {red_above: number | null; amber_above: number | null};
+    charge_current: {red_below: number | null; amber_below: number | null};
+  };
 }
 
 export interface TestDetailResponse {

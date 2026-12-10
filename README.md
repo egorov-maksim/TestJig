@@ -127,7 +127,7 @@ lowest the jig reports (a flat battery).
 
 Warnings are not included in the COPY FOR IFS text.
 
-## Failures/replacements and voltage history
+## Failures/replacements, voltage and current history
 
 A wing is often tested several times in one sitting. Tests of the same serial (from both jigs)
 that are within `failure_gap_hours` (default 12) of the previous test count as **one
@@ -138,7 +138,13 @@ On a wing's page (when it has 2 or more tests) you get:
 - a table of its failures/replacements (date, number of tests, last result, days since the
   previous one, which voltage issues occurred);
 - a graph of battery and return voltage for every test, with dividers between failures/replacements,
-  the voltage limits as dashed lines, and points coloured when they breach a limit.
+  the voltage limits as dashed lines, and a red or amber ring on points past a limit;
+- a graph of current draw (as a size, mA) and charge current (mA) in the same style, with the
+  `current_draw` and `charge_current` limits as labelled dashed lines (e.g. "Draw red 100",
+  "Charge red 0"). A charge current below 0 means the battery drained instead of charging.
+
+The section is open by default. Hover a graph, or focus it and use the arrow keys, to read each
+test; each graph has a **Table** view with the same numbers.
 
 Two extra warnings use this:
 
@@ -209,7 +215,7 @@ files still import correctly.
 
 The UI (`web/`) uses the [Astryx](https://www.npmjs.com/package/@astryxdesign/core) design
 system (neutral theme). Pages: latest tests (`/`), a test (`/test/<id>`: warnings, Copy for
-IFS, the wing's history, failures/replacements and a voltage chart), frequently repaired or
+IFS, the wing's history, failures/replacements and voltage and current charts), frequently repaired or
 tested wings (`/wings?min=3`, linked below the latest tests) and Settings (`/settings`). The
 API: `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings`, `GET /api/latest`,
 `POST /api/sync`, `GET`/`POST /api/settings`, `GET /api/health`. Agent guidance for the UI
