@@ -131,13 +131,15 @@ Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue`
 `"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
 is quieter because the default amber limit of 15 V flags most return voltages.
 
-The **Repeat wings** page (top bar) ranks wings by number of failures/replacements, with first
+The **List of frequently repaired or tested wings** (small link at the bottom of every page) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;
 use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only tests seen on the two jigs are counted.
 
+Click any column heading to sort a table by it; click again to reverse. Sorting applies to the rows on the current page.
+
 ## Settings page
 
-**Settings** (top bar) shows the rules in force (the warning thresholds above, the
+**Settings** (link at the bottom of every page) shows the rules in force (the warning thresholds above, the
 failure/replacement gap and what PASS needs) and lets you edit `config.json` in the browser.
 **Save** checks the settings first and saves nothing if they are wrong (the page says why).
 The previous file is kept as `config.json.bak`. Jig passwords show as `********`; leave them

@@ -2,7 +2,10 @@
 {% block title %}Settings – SmartWing Tests{% endblock %}
 {% macro limit(value, unit='') %}{% if value is none %}<span class="text-muted">off</span>{% else %}{{ value }}{{ unit }}{% endif %}{% endmacro %}
 {% block content %}
-<h1 class="h4 mb-3">Settings</h1>
+<div class="d-flex align-items-center mb-3">
+  <h1 class="h4 mb-0">Settings</h1>
+  <a class="ms-auto btn btn-outline-primary btn-sm" href="{{ url_for('index') }}">← Go to main list</a>
+</div>
 
 <div class="row g-4">
   <div class="col-lg-5">

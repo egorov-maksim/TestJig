@@ -13,3 +13,6 @@ smartwing.log*
 .superpowers/
 config.json.bak
 config.json.tmp
+
+# Release zips built for copying to the laptop
+*.zip
