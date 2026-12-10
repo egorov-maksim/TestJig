@@ -60,6 +60,7 @@ import {
 } from '@heroicons/react/24/outline';
 
 import {
+  fetchLatestId,
   fetchTests,
   hhmm,
   day,
@@ -81,6 +82,7 @@ const SCOPES: {value: Scope; label: string}[] = [
 ];
 
 /** Wait this long after the last keystroke before searching. */
+const LATEST_POLL_MS = 10_000;
 const SEARCH_DELAY_MS = 300;
 
 // ============= ROW DETAIL =============
@@ -405,6 +407,28 @@ export default function LatestTestsPage() {
   }, [search, page, reloadKey]);
 
   const reload = useCallback(() => setReloadKey(k => k + 1), []);
+
+  // The background sync imports new tests on its own; check for them and refresh the
+  // first page so a new test shows up without pressing Sync now or reloading.
+  useEffect(() => {
+    let lastId: number | null = null;
+    const check = () => {
+      if (document.hidden) {
+        return;
+      }
+      fetchLatestId()
+        .then(({id}) => {
+          if (lastId !== null && id !== lastId && page === 1) {
+            reload();
+          }
+          lastId = id;
+        })
+        .catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, LATEST_POLL_MS);
+    return () => clearInterval(timer);
+  }, [page, reload]);
 
   const syncNow = async () => {
     const res = await fetch('/api/sync', {method: 'POST'});

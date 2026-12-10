@@ -13,55 +13,52 @@ formatted report straight into an IFS work order.
 - A record is skipped only if it was already imported, identified by
   **jig IP + serial number + test timestamp**. The filename is never used for identity,
   because both jigs write identically named files.
-- `app.py` serves the web UI and runs the sync in the background (APScheduler).
+- `app.py` serves the web UI (React, built from `web/` into `dist/`) and its JSON API
+  (`/api/...`), and runs the sync in the background (APScheduler).
 
-## Setup (workshop / vessel laptop)
+## Run it (Docker)
 
-Needs Python 3.10+ and network access to the jigs.
-
-```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt        # Windows: .venv\Scripts\pip install -r requirements.txt
-cp config.example.json config.json               # Windows: copy config.example.json config.json
-```
-
-Edit `config.json`: set each jig's `username` and `password`. `config.json` and
-`smartwing.db` are gitignored, so passwords never go to GitHub.
-
-Check the connection to the jigs (optional but recommended the first time):
+Needs Docker (Docker Desktop on Windows/Mac) and network access to the jigs. The image builds
+the web UI and installs everything else; nothing else is needed on the computer.
 
 ```bash
-.venv/bin/python sync.py
+git clone https://github.com/egorov-maksim/TestJig.git
+cd TestJig
+docker compose up -d --build
 ```
 
-Start the app:
+Open http://localhost:5000 (other computers: `http://<this computer's IP>:5000`). The first
+start writes `data/config.json` from `config.example.json`: open **Settings → Jigs**, fill in
+each jig's username and password, save, then restart with `docker compose restart`. The first sync imports all
+history, which may take a few seconds.
 
-```bash
-.venv/bin/python app.py                          # Windows: .venv\Scripts\python app.py
-```
+Everything the app keeps is in the `data` folder next to `compose.yaml`: `config.json`
+(settings and jig passwords), `smartwing.db` (all tests) and `smartwing.log`. Back up that
+folder; delete nothing else to keep the data.
 
-On Windows you can double-click `start.bat` instead: it starts the app and opens the browser.
+| Task | Command |
+|---|---|
+| Update to the latest version | `git pull` then `docker compose up -d --build` |
+| See the log | `docker compose logs -f` |
+| Stop / start | `docker compose down` / `docker compose up -d` |
+| Check a jig connection | `docker compose exec smartwing python sync.py` |
 
-### Running without a window (Windows)
+The container restarts by itself after a crash or a reboot (`restart: unless-stopped`).
 
-Double-click `start-hidden.vbs` to run the app invisibly, then open http://127.0.0.1:5000
-(bookmark it). To start it automatically at login, put a shortcut to `start-hidden.vbs`
-in the Startup folder (`Win+R`, then `shell:startup`). Double-click `stop.bat` to stop it.
-Errors and sync problems are written to `smartwing.log` in the app folder. Use `start.bat`
-instead when troubleshooting, since it shows output live.
-
-Open http://127.0.0.1:5000. The first sync imports all history, which may take a few
-seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` in
-`config.json` (there is no login, so only do this on a trusted network).
+**Who can change settings.** There is no login. Anyone who can open the page can read it,
+but only addresses in `SMARTWING_SETTINGS_FROM` (in `compose.yaml`) can save settings. The
+default allows the computer running Docker. Add the technicians' PCs (for example
+`10.31.146.0/24`) or use `any` on a trusted network.
 
 ## Using it
 
-- **Home**: all tests from both jigs in one list, newest first.
+- **Latest tests**: all tests from both jigs in one list, newest first. A new test appears
+  by itself within a few seconds.
 - **Search**: any part of the serial (`W39457` or `39457`) across all history.
-- **Detail**: click a serial. **COPY FOR IFS** copies every parameter of that test
+- **Detail**: click a serial. **Copy for IFS** copies every parameter of that test
   (one line each, `Battery voltage                 : 16.35`). Blank values are
   kept. The history panel lists every test of that wing; click one to open it.
-- **Sync now** fetches immediately. The footer shows when each jig last synced, or why it failed.
+- **Sync now** fetches immediately. The top of the list shows when each jig last synced, or why it failed.
 
 ## PASS / FAIL
 
@@ -78,7 +75,7 @@ the sensor is not reading, and in the real history that was nothing else (no tem
 failures). High humidity is not a fault in itself, so both only get an amber warning instead
 (see Warnings). Add `environmental_approved` back to make them FAIL again.
 
-Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
+Use `[]` to hide PASS/FAIL badges entirely. Change it on the Settings page (applies at once).
 
 ## Warnings
 
@@ -102,7 +99,7 @@ the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL
 
 Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
 it off. Put them in a `warnings` block in `config.json`, or change them on the Settings page
-(they apply at once there; after editing the file by hand, restart the app):
+(they apply at once there; after editing the file by hand, restart the app: `docker compose restart`):
 
 ```json
 "warnings": {
@@ -155,7 +152,7 @@ Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue`
 `"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
 is quieter.
 
-The **List of frequently repaired or tested wings** (small link at the bottom of every page) ranks wings by number of failures/replacements, with first
+The **List of frequently repaired or tested wings** (small link below the latest tests) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;
 use `/wings?min=3` for a higher cut-off. The list shows 100 wings per page. Only tests seen on the two jigs are counted.
 
@@ -163,23 +160,19 @@ Click any column heading to sort a table by it; click again to reverse. Sorting 
 
 ## Settings page
 
-**Settings** changes the warning limits, failure/replacement grouping, the PASS rule and the
-jigs without opening `config.json`.
+**Settings** (top bar) changes the warning limits, failure/replacement grouping, the PASS rule
+and the jigs without opening `config.json`. Each limit has an on/off switch; the save bar at
+the bottom shows when there are unsaved changes. Saved jig passwords are never shown: leave
+the password empty to keep it, or type a new one. A jig whose IP address changes needs its
+password typed again.
 
-- In the React UI (`/settings`, in the top bar): a form. Each limit has an on/off switch; the
-  save bar at the bottom shows when there are unsaved changes. Saved jig passwords are never
-  shown: leave the password empty to keep it, or type a new one. A jig whose IP address
-  changes needs its password typed again.
-- In the server-rendered pages (link at the bottom of every page): the rules in force, and
-  `config.json` as text.
-
-Either way the settings are checked before saving and nothing is saved if one is wrong (the
-page says why). The previous file is kept as `config.json.bak`. Warnings, PASS/FAIL and
+The settings are checked before saving and nothing is saved if one is wrong (the page says
+why). The previous file is kept as `config.json.bak`. Warnings, PASS/FAIL and
 `failure_gap_hours` apply as soon as you save; jigs and the sync interval after a restart.
 Host, port, database and file locations are only in `config.json`.
 
-Settings can only be saved from the computer running the app. Other computers on the
-network (with `"host": "0.0.0.0"`) see them read-only.
+Only addresses allowed by `SMARTWING_SETTINGS_FROM` can save (see Run it); others see the
+settings read-only.
 
 ## Configuration (`config.json`)
 
@@ -192,8 +185,11 @@ network (with `"host": "0.0.0.0"`) see them read-only.
 | `pass_requires` | communication, calibration, power | Flags that must be 1 for PASS (see above) |
 | `warnings` | see Warnings | Limits for the warnings (all optional) |
 | `failure_gap_hours` | `12` | Tests of a wing closer together than this are one failure/replacement |
-| `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |
-| `database` | `smartwing.db` | SQLite file |
+| `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens (Docker sets `0.0.0.0` / `5000` with `SMARTWING_HOST` / `SMARTWING_PORT`) |
+| `database` | `smartwing.db` | SQLite file, next to `config.json` unless a full path is given |
+
+`config.json` is read from `$SMARTWING_CONFIG` (in Docker `/data/config.json`), else from the
+app folder.
 
 A jig can also have `"local_dir": "/some/folder"` instead of a network connection;
 this is useful for trying the app with copies of activity files.
@@ -201,29 +197,22 @@ this is useful for trying the app with copies of activity files.
 ## Development
 
 ```bash
-pip install -r requirements-dev.txt
-pytest
+python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest                 # Python tests
+npm install                      # Node.js 20+
+npm run typecheck && npm run build
+.venv/bin/python app.py          # serves dist/ and the API on :5000
+npm run dev                      # or: live-reloading UI on :5173, /api goes to :5000
 ```
 
 Tests use real activity files in `tests/fixtures` and a fake jig folder, so they need no
 network. Columns are matched by header name, so reordered or extra columns in a jig's
 files still import correctly.
 
-### React UI (in progress)
-
-`web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
-design system (neutral theme): the latest-tests list (`/`), the test detail page
-(`/test/<id>`: warnings, Copy for IFS, the wing's history, failures/replacements and a
-voltage chart), the frequently repaired or tested wings (`/wings?min=3`, linked below the latest tests) and Settings (`/settings`). It reads the same data as the Flask
-pages through `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings`,
-`POST /api/sync` and `GET`/`POST /api/settings`. Needs Node.js 20+.
-
-```bash
-npm install
-.venv/bin/python app.py       # Flask on :5000, in one terminal
-npm run dev                   # React UI on :5173, in another; /api goes to Flask
-npm run typecheck             # TypeScript check
-npm run build                 # production bundle in dist/
-```
-
-Agent guidance for working on it is in `AGENTS.md`.
+The UI (`web/`) uses the [Astryx](https://www.npmjs.com/package/@astryxdesign/core) design
+system (neutral theme). Pages: latest tests (`/`), a test (`/test/<id>`: warnings, Copy for
+IFS, the wing's history, failures/replacements and a voltage chart), frequently repaired or
+tested wings (`/wings?min=3`, linked below the latest tests) and Settings (`/settings`). The
+API: `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings`, `GET /api/latest`,
+`POST /api/sync`, `GET`/`POST /api/settings`, `GET /api/health`. Agent guidance for the UI
+is in `AGENTS.md`.

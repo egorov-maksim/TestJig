@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+node_modules
+dist
+data
+tests
+docs
+__pycache__
+*.pyc
+.pytest_cache
+config.json
+config.json.*
+smartwing.db*
+smartwing.log*
+*.zip

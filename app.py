@@ -1,4 +1,7 @@
-"""SmartWing test retrieval web app.  Start with:  python app.py"""
+"""SmartWing test retrieval web app: the JSON API and the React UI (built into dist/).
+
+Start with:  python app.py   (or run the Docker image; see README).
+"""
 import logging
 import logging.handlers
 import os
@@ -7,10 +10,11 @@ from datetime import datetime
 
 from urllib.parse import urlparse
 
-from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
+from flask import Flask, g, request, send_from_directory
 
 import alerts
 import charts
+import ipaddress
 import episodes
 import models
 import report
@@ -20,16 +24,31 @@ from config import BASE_DIR, load_config, resolve_warnings
 
 PAGE_SIZE = 100
 
+# The React UI (web/), built with `npm run build`. Flask serves it for every page.
+DIST_DIR = BASE_DIR / "dist"
+PAGES = ("/", "/wings", "/test/<int:test_id>", "/settings")
+
 
 # Settings that the settings page applies straight away; any other change needs a restart.
 LIVE_KEYS = ("warnings", "failure_gap_hours", "pass_requires")
 RESTART_KEYS = ("jigs", "sync_interval_seconds", "remote_dir", "file_pattern", "host", "port", "database")
 
 
+def settings_networks():
+    """Addresses that may change settings: SMARTWING_SETTINGS_FROM (comma-separated addresses or
+    networks such as 172.16.0.0/12; "any" for everyone), else this computer only."""
+    text = os.environ.get("SMARTWING_SETTINGS_FROM", "").strip()
+    if text.lower() == "any":
+        return [ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0")]
+    nets = [ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("::1/128")]
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        nets.append(ipaddress.ip_network(part, strict=False))
+    return nets
+
+
 def create_app(config=None, start_scheduler=True, config_path=None):
     """``config_path`` is the file the settings page edits; by default the one load_config reads."""
-    app = Flask(__name__)
-    app.secret_key = os.urandom(24)  # only used for flash messages
+    app = Flask(__name__, static_folder=None)
     cfg = config or load_config()
     app.config["SW"] = cfg
     models.init_db(cfg["database"]).close()
@@ -72,60 +91,32 @@ def create_app(config=None, start_scheduler=True, config_path=None):
         if conn is not None:
             conn.close()
 
-    @app.template_filter("hhmm")
-    def hhmm(ts):
-        return ts[11:16] if ts and len(ts) >= 16 else ts
+    def react_app(**_kwargs):
+        """Every page is the React app; it reads the data from /api/..."""
+        if not (DIST_DIR / "index.html").exists():
+            return ("The web UI is not built. Run `npm install` and `npm run build`, "
+                    "or use the Docker image, which builds it.", 503, {"Content-Type": "text/plain"})
+        resp = send_from_directory(DIST_DIR, "index.html")
+        resp.headers["Cache-Control"] = "no-cache"   # new builds show up at once
+        return resp
 
-    @app.template_filter("days")
-    def days(n):
-        return "1 day" if n == 1 else f"{n} days"
+    for i, rule in enumerate(PAGES):
+        app.add_url_rule(rule, f"page{i}", react_app)
 
-    @app.template_filter("gap")
-    def gap(n):
-        return "same day" if n == 0 else days(n)
+    @app.get("/assets/<path:name>")
+    def assets(name):
+        """Built JS/CSS; their names change with every build, so they can be cached long."""
+        resp = send_from_directory(DIST_DIR / "assets", name, max_age=31536000)
+        return resp
 
-    @app.template_filter("day")
-    def day(ts):
-        return ts[:10] if ts else ""
-
-    @app.context_processor
-    def inject():
-        status = models.get_sync_status(db())
-        return {
-            "jig_names": jig_names,
-            "jig_status": [(j, status.get(j["host"])) for j in cfg["jigs"]],
-            "is_pass": lambda row: report.is_pass(row, cfg.get("pass_requires", report.APPROVAL_COLUMNS)),
-            "interval": cfg["sync_interval_seconds"],
-            "gap_hours": live["gap_hours"],
-            "pass_requires": cfg.get("pass_requires", report.APPROVAL_COLUMNS),
-            "warnings_for": warnings_for,
-            "analysis_for": analysis_for,
-            "voltage_chart": lambda an: charts.voltage_chart(an, live["warnings"]),
-            "worst_level": alerts.worst_level,
-        }
-
-    @app.route("/")
-    def index():
-        q = request.args.get("q", "").strip()
-        page = max(request.args.get("page", 1, type=int), 1)
-        rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
-        preload([r["serial_no"] for r in rows])
-        return render_template("index.html", rows=rows, q=q, page=page, has_more=has_more,
-                               latest_id=models.latest_id(db()))
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
 
     @app.get("/api/latest")
     def api_latest():
         """Polled by the list page so new tests appear without pressing Sync now."""
         return {"id": models.latest_id(db())}
-
-    @app.route("/wings")
-    def wings():
-        """Wings ranked by how many failures/replacements they have had."""
-        minimum = max(request.args.get("min", 2, type=int), 1)  # not a number: 2; below 1: 1
-        page = max(request.args.get("page", 1, type=int), 1)
-        found, last_rows, has_more = ranked_wings(minimum, page)
-        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
-                               page=page, has_more=has_more)
 
     def ranked_wings(minimum, page):
         """One page of wings with ``minimum`` or more failures/replacements, most first."""
@@ -136,18 +127,6 @@ def create_app(config=None, start_scheduler=True, config_path=None):
         found = found[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         last_rows = models.tests_by_ids(db(), [w["last_id"] for w in found])
         return found, last_rows, has_more
-
-    @app.route("/test/<int:test_id>")
-    def detail(test_id):
-        row = models.get_test(db(), test_id)
-        if row is None:
-            abort(404)
-        return render_template(
-            "detail.html",
-            row=row,
-            history=models.history(db(), row["serial_no"]),
-            ifs=report.ifs_report(row),
-        )
 
     def jig_status_json():
         status = models.get_sync_status(db())
@@ -206,9 +185,9 @@ def create_app(config=None, start_scheduler=True, config_path=None):
                     "test_timestamp": t["test_timestamp"],
                     "episode": ep.number,
                     "battery_voltage": t["battery_voltage"],
-                    "battery_level": charts._level(t["battery_voltage"], live["warnings"]["battery_voltage"]),
+                    "battery_level": charts.level(t["battery_voltage"], live["warnings"]["battery_voltage"]),
                     "return_voltage": t["return_voltage"],
-                    "return_level": charts._level(t["return_voltage"], live["warnings"]["return_voltage"]),
+                    "return_level": charts.level(t["return_voltage"], live["warnings"]["return_voltage"]),
                 })
         return {
             "count": an.count,
@@ -281,66 +260,23 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             "jigs": jig_status_json(),
         }
 
-    @app.post("/sync")
-    def sync_now():
-        results = sync.sync_all(cfg)
-        if results is None:
-            flash("A sync is already running.", "warning")
-        else:
-            errors = {h: r for h, r in results.items() if isinstance(r, str)}
-            new = sum(r for r in results.values() if isinstance(r, int))
-            if errors:
-                flash("Sync problem: " + "; ".join(f"{jig_names.get(h, h)}: {e}" for h, e in errors.items()), "danger")
-            flash(f"Sync finished: {new} new test(s).", "success")
-        return redirect(url_for("index"))
+    allowed = settings_networks()
+
+    def is_local():
+        """May this request change settings? There is no login, so by default only the computer
+        running the app may; SMARTWING_SETTINGS_FROM widens that (see README, Docker)."""
+        try:
+            addr = ipaddress.ip_address(request.remote_addr or "")
+        except ValueError:
+            return False
+        return any(addr in net for net in allowed)
 
     def can_save():
-        """Only the computer running the app may change settings (there is no login), and only
-        from this app's own pages, so another website cannot post a change."""
-        if request.remote_addr not in ("127.0.0.1", "::1"):
+        """is_local, and only from this app's own pages, so another website cannot post a change."""
+        if not is_local():
             return False
         origin = request.headers.get("Origin") or request.headers.get("Referer")
         return not origin or urlparse(origin).netloc == request.host
-
-    def is_local():
-        return request.remote_addr in ("127.0.0.1", "::1")
-
-    def apply_settings(text):
-        """Validate and save ``text`` as config.json, then use the live settings at once.
-
-        Returns the restart-only keys that changed. Raises ValueError, saving nothing, when
-        the text is not valid settings.
-        """
-        new = config_file.save_text(settings_file, text)
-        for key in LIVE_KEYS:
-            cfg[key] = new[key]
-        live["warnings"], live["gap_hours"] = new["warnings"], new["failure_gap_hours"]
-        g.pop("analyses", None)
-        return [k for k in RESTART_KEYS if new.get(k) != cfg.get(k)]
-
-    def render_settings(text, error=None, status=200):
-        return render_template("settings.html", text=text, error=error, rules=live["warnings"],
-                               path=settings_file, exists=settings_file.exists(),
-                               editable=is_local()), status
-
-    @app.route("/settings")
-    def settings():
-        """The rules in force, and config.json to edit (jig passwords hidden)."""
-        return render_settings(config_file.editable_text(settings_file))
-
-    @app.post("/settings")
-    def save_settings():
-        if not can_save():
-            abort(403)
-        text = request.form.get("config", "")
-        try:
-            changed = apply_settings(text)
-        except ValueError as e:
-            return render_settings(text, error=str(e), status=400)
-        flash("Settings saved. Warnings, PASS/FAIL and failure grouping use them now.", "success")
-        if changed:
-            flash("Restart the app to apply the change to: " + ", ".join(changed) + ".", "warning")
-        return redirect(url_for("settings"))
 
     def settings_json():
         return {
@@ -351,7 +287,10 @@ def create_app(config=None, start_scheduler=True, config_path=None):
         }
 
     def apply_form(changes):
-        """Like apply_settings, from the Settings page's form fields."""
+        """Validate and save the Settings page's form fields, then use the live settings at once.
+
+        Returns the restart-only keys that changed. Raises ValueError, saving nothing, when not valid.
+        """
         new = config_file.save_form(settings_file, changes)
         for key in LIVE_KEYS:
             cfg[key] = new[key]
@@ -368,7 +307,8 @@ def create_app(config=None, start_scheduler=True, config_path=None):
     def api_save_settings():
         """Save ``{"settings": {...}}`` (any of config.FORM_KEYS). 400 with the reason when not valid."""
         if not can_save():
-            return {"error": "Settings can only be changed on the computer running the app."}, 403
+            return {"error": "Settings can only be changed on the computer running the app "
+                             "(or from the addresses in SMARTWING_SETTINGS_FROM)."}, 403
         changes = (request.get_json(silent=True) or {}).get("settings")
         if not isinstance(changes, dict):
             return {"error": 'Send {"settings": {...}}.'}, 400
@@ -380,7 +320,9 @@ def create_app(config=None, start_scheduler=True, config_path=None):
 
     @app.errorhandler(404)
     def not_found(_e):
-        return render_template("404.html"), 404
+        if request.path.startswith("/api/"):
+            return {"error": "Not found."}, 404
+        return "Not found.", 404, {"Content-Type": "text/plain"}
 
     if start_scheduler and cfg["jigs"]:
         from apscheduler.schedulers.background import BackgroundScheduler
@@ -400,8 +342,9 @@ def create_app(config=None, start_scheduler=True, config_path=None):
 if __name__ == "__main__":
     # Log to smartwing.log (rotated) so problems are visible when running with no
     # window (start-hidden.vbs); also to the console when there is one.
+    log_file = config_file.config_path().parent / "smartwing.log"   # next to config.json
     handlers = [logging.handlers.RotatingFileHandler(
-        BASE_DIR / "smartwing.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")]
+        log_file, maxBytes=1_000_000, backupCount=3, encoding="utf-8")]
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, handlers=handlers,
@@ -414,4 +357,7 @@ if __name__ == "__main__":
     cfg = application.config["SW"]
     if not cfg["jigs"]:
         logging.warning("No jigs configured (config.json missing?). Showing stored data only.")
-    application.run(host=cfg["host"], port=cfg["port"], debug=False, threaded=True)
+    from waitress import serve
+
+    logging.info("SmartWing on http://%s:%s", cfg["host"], cfg["port"])
+    serve(application, host=cfg["host"], port=cfg["port"], threads=8)

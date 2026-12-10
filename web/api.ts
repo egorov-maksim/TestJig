@@ -143,6 +143,11 @@ export class NotFoundError extends Error {
   }
 }
 
+/** Id of the newest stored test (0 when none). Polled so the list shows new tests by itself. */
+export function fetchLatestId(): Promise<{id: number}> {
+  return getJson('/api/latest');
+}
+
 export function fetchTests(q: string, page: number): Promise<TestsResponse> {
   const params = new URLSearchParams({page: String(page)});
   if (q !== '') {

@@ -3,7 +3,7 @@
 /**
  * One SmartWing test: its result and warnings, the report to paste into IFS,
  * the wing's failures/replacements with a voltage chart, and the wing's other
- * tests in the side panel. The React counterpart of templates/detail.html.
+ * tests in the side panel.
  *
  * Data comes from `/api/tests/<id>` (app.py), which uses the same report,
  * PASS/FAIL rule, warnings and failure/replacement grouping as the Flask page.

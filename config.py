@@ -167,7 +167,12 @@ def load_config(path=None):
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     db = Path(cfg["database"])
     if not db.is_absolute():
-        db = BASE_DIR / db
+        db = path.resolve().parent / db   # next to config.json (the app folder by default)
+    # Docker sets these: listen on all interfaces inside the container.
+    if os.environ.get("SMARTWING_HOST"):
+        cfg["host"] = os.environ["SMARTWING_HOST"]
+    if os.environ.get("SMARTWING_PORT"):
+        cfg["port"] = int(os.environ["SMARTWING_PORT"])
     cfg["database"] = str(db)
     cfg["warnings"] = resolve_warnings(cfg.get("warnings") if path.exists() else None)
     gap = cfg["failure_gap_hours"]
@@ -196,26 +201,6 @@ def load_config(path=None):
 # ---- Settings page --------------------------------------------------------
 
 PASSWORD_MASK = "********"
-
-
-def editable_text(path):
-    """config.json as text for the settings page, with jig passwords hidden.
-
-    When there is no config.json yet, config.example.json is shown instead (it holds no secrets).
-    """
-    path = Path(path)
-    if not path.exists():
-        return (BASE_DIR / "config.example.json").read_text(encoding="utf-8")
-    text = path.read_text(encoding="utf-8")
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return text  # broken by hand: show it as it is so it can be fixed here
-    if isinstance(data, dict) and isinstance(data.get("jigs"), list):
-        for jig in data["jigs"]:
-            if isinstance(jig, dict) and jig.get("password"):
-                jig["password"] = PASSWORD_MASK
-    return json.dumps(data, indent=2, ensure_ascii=False)
 
 
 def save_text(path, text):
