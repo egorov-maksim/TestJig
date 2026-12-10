@@ -605,6 +605,10 @@ def test_api_test_detail_matches_the_html_page(cfg):
 
 
 def test_api_test_detail_analysis(cfg):
+    # W28378's return voltages are 14.3-14.7 V: under the default 14 V amber limit they are
+    # fine, so use the older 15 V limit to see them flagged on the chart.
+    from config import resolve_warnings
+    cfg["warnings"] = resolve_warnings({"return_voltage": {"amber_below": 15.0}})
     c = client(cfg)
     tid = _first_id(cfg, "W28378")
     an = c.get(f"/api/tests/{tid}").get_json()["analysis"]

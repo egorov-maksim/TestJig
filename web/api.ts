@@ -199,6 +199,8 @@ export interface WarningRules {
   battery_voltage: VoltageLimits;
   return_voltage: VoltageLimits;
   humidity_above: number | null;
+  /** Amber when humidity reads 0 % or temperature -20 °C or lower. */
+  sensor_not_reading: boolean;
   frequent_failures: {count: number; days: number} | null;
   /** true = any level counts as a repeat; 'red' = only red-level issues. */
   repeat_issue: boolean | 'red';

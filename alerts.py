@@ -7,13 +7,14 @@ import re
 from typing import NamedTuple
 
 RED, AMBER = "red", "amber"
+SENSOR_DEAD_TEMPERATURE = -20  # °C; the lowest value the jig reports
 
 
 class Warning(NamedTuple):
     level: str    # "red" or "amber"
     code: str     # firmware_old, firmware_unknown, mac_changed, battery_voltage, return_voltage,
-                  # humidity, frequent_failures, repeat_issue, battery_capacity,
-                  # current_draw, charge_current, lqi, calibration_offset
+                  # sensor_not_reading, humidity, frequent_failures, repeat_issue,
+                  # battery_capacity, current_draw, charge_current, lqi, calibration_offset
     message: str
 
 
@@ -152,7 +153,18 @@ def evaluate(row, settings, context=None):
         if w:
             found.append(w)
 
-    humidity, limit = _get(row, "humidity"), settings["humidity_above"]
+    # Humidity 0 % and temperature -20 °C are what the jig reports when the sensor gives nothing.
+    humidity, temperature = _get(row, "humidity"), _get(row, "temperature")
+    if settings.get("sensor_not_reading") and (
+            humidity == 0 or (temperature is not None and temperature <= SENSOR_DEAD_TEMPERATURE)):
+        shown_h = "?" if humidity is None else humidity
+        shown_t = "?" if temperature is None else f"{temperature:g}"
+        found.append(Warning(
+            AMBER, "sensor_not_reading",
+            f"Environmental sensor not reading (humidity {shown_h}%, temperature {shown_t} °C). "
+            "Check the sensor."))
+
+    limit = settings["humidity_above"]
     if humidity is not None and limit is not None and humidity > limit:
         found.append(Warning(
             AMBER, "humidity",

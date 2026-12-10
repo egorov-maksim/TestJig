@@ -22,6 +22,7 @@
         <tr><td>Firmware older than</td><td>{{ limit(rules.firmware_min) }}</td>
           <td>{{ 'unreadable' if rules.firmware_min else limit(none) }}</td></tr>
         <tr><td>Humidity above</td><td></td><td>{{ limit(rules.humidity_above, ' %') }}</td></tr>
+        <tr><td>Sensor not reading (humidity 0 %, temperature ≤ -20 °C)</td><td></td><td>{{ 'on' if rules.sensor_not_reading else limit(none) }}</td></tr>
         <tr><td>MAC (PCB) changed</td><td></td><td>{{ 'on' if rules.mac_change else limit(none) }}</td></tr>
         <tr><td>Frequent failures/replacements</td><td></td>
           <td>{% if rules.frequent_failures %}{{ rules.frequent_failures.count }} in {{ rules.frequent_failures.days }} days{% else %}{{ limit(none) }}{% endif %}</td></tr>

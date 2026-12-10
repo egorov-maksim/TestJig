@@ -22,11 +22,12 @@ DEFAULTS = {
     "file_pattern": "Activity_Test_*.txt",
     "jigs": [],
     # Approval columns that must all be 1 for a PASS. [] hides PASS/FAIL badges.
+    # environmental_approved is left out: the jig fails it for humidity above 50 % or a sensor
+    # that is not reading, and both only get an amber warning (see "warnings").
     "pass_requires": [
         "communication_approved",
         "calibration_approved",
         "power_approved",
-        "environmental_approved",
     ],
     # A test more than this many hours after the previous test of the same wing starts a
     # new failure/replacement; closer tests are retests of the same one.
@@ -36,8 +37,12 @@ DEFAULTS = {
         "firmware_min": "1.03.01",
         "mac_change": True,
         "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-        "return_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
+        # Return voltage on healthy wings is usually ~0.6 V below battery voltage. Wings that
+        # passed with return voltage under 14 V came back with a problem much more often.
+        "return_voltage": {"red_at_or_below": 13.5, "amber_below": 14.0},
         "humidity_above": 50,
+        # Amber when humidity reads 0 % or temperature -20 °C or lower: the sensor is not reading.
+        "sensor_not_reading": True,
         # Amber when this many failures/replacements happen within this many days.
         "frequent_failures": {"count": 3, "days": 90},
         # Amber when the same voltage issue happened in an earlier failure/replacement.
@@ -49,9 +54,9 @@ DEFAULTS = {
         "current_draw": {"red_above": 100, "amber_above": 60},
         # Charge current in mA: red below 0 (the battery drains instead of charging), amber
         # below 40. A blank charge current (not measured) gives no warning.
-        "charge_current": {"red_below": 0, "amber_below": 40},
+        "charge_current": {"red_below": 0, "amber_below": 44},
         # Amber when LQI (radio link quality) is below this.
-        "lqi_below": 85,
+        "lqi_below": 70,
         # Amber when any calibration offset is larger than this many degrees (either sign).
         # Off by default: set it once the jig's own limit is known.
         "calibration_offset_above": None,
@@ -103,6 +108,11 @@ def resolve_warnings(user):
     if mac is not None and not isinstance(mac, bool):
         raise ValueError(f"config.json warnings.mac_change must be true or false, got {mac!r}")
     out["mac_change"] = bool(mac)
+
+    sensor = user.get("sensor_not_reading", defaults["sensor_not_reading"])
+    if sensor is not None and not isinstance(sensor, bool):
+        raise ValueError(f"config.json warnings.sensor_not_reading must be true or false, got {sensor!r}")
+    out["sensor_not_reading"] = bool(sensor)
 
     for rule, levels in LEVEL_RULES.items():
         given = user.get(rule, {})

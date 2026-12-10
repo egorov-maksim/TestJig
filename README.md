@@ -66,12 +66,17 @@ seconds. To let other computers on the network open it, set `"host": "0.0.0.0"` 
 ## PASS / FAIL
 
 Set `pass_requires` in `config.json` to the approval flags that must all be 1 for a PASS.
-The default is all four. Allowed names: `communication_approved`, `calibration_approved`,
-`power_approved`, `environmental_approved`. For example, to ignore the environmental sensors:
+Allowed names: `communication_approved`, `calibration_approved`, `power_approved`,
+`environmental_approved`. The default is the first three:
 
 ```json
 "pass_requires": ["communication_approved", "calibration_approved", "power_approved"]
 ```
+
+`environmental_approved` is left out on purpose. The jig fails it when humidity is above 50 % or
+the sensor is not reading, and in the real history that was nothing else (no temperature-only
+failures). High humidity is not a fault in itself, so both only get an amber warning instead
+(see Warnings). Add `environmental_approved` back to make them FAIL again.
 
 Use `[]` to hide PASS/FAIL badges entirely. Restart the app after changing it.
 
@@ -86,12 +91,13 @@ the worst one) next to the PASS/FAIL badge. Warnings are separate from PASS/FAIL
 | Firmware unreadable | amber | blank or not a version number | same setting |
 | MAC changed: "confirm the correct serial number is assigned" | amber | MAC differs from the previous test of the same serial (either jig) | `mac_change` (`true`) |
 | Low battery voltage | red / amber | at or below / below the limits | `battery_voltage` (`13.5` / `15.0`) |
-| Low return voltage | red / amber | same | `return_voltage` (`13.5` / `15.0`) |
+| Low return voltage | red / amber | same | `return_voltage` (`13.5` / `14.0`) |
+| Environmental sensor not reading: "check the sensor" | amber | humidity reads 0 %, or temperature reads -20 °C or lower | `sensor_not_reading` (`true`) |
 | High humidity: "try drying it, inspect the PCB for corrosion" | amber | above the limit | `humidity_above` (`50`) |
 | Low battery capacity | red / amber | below the limits | `battery_capacity` (`{"red_below": 20, "amber_below": 80}`, %) |
 | High current draw | red / amber | the size of the draw above the limits (the jig writes it negative) | `current_draw` (`{"red_above": 100, "amber_above": 60}`, mA) |
-| Battery not charging / low charge current | red / amber | below the limits; red below 0 means the battery drains; no warning when not measured | `charge_current` (`{"red_below": 0, "amber_below": 40}`, mA) |
-| Weak radio link | amber | LQI below the limit | `lqi_below` (`85`) |
+| Battery not charging / low charge current | red / amber | below the limits; red below 0 means the battery drains; no warning when not measured | `charge_current` (`{"red_below": 0, "amber_below": 44}`, mA; the jig needs 44–60) |
+| Weak radio link | amber | LQI below the limit (the jig approves the link from about 70) | `lqi_below` (`70`) |
 | Large calibration offset | amber | any "offsets at ... [deg]" column larger than the limit, either sign | `calibration_offset_above` (`null`: off until the jig's limit is known) |
 
 Every setting is optional. Leave it out to use the default, or use `null` (or `false`) to turn
@@ -103,18 +109,26 @@ it off. Put them in a `warnings` block in `config.json`, or change them on the S
   "firmware_min": "1.03.01",
   "mac_change": true,
   "battery_voltage": {"red_at_or_below": 13.5, "amber_below": 15.0},
-  "return_voltage": {"red_at_or_below": 13.5, "amber_below": null},
+  "return_voltage": {"red_at_or_below": 13.5, "amber_below": 14.0},
   "humidity_above": 50,
+  "sensor_not_reading": true,
   "battery_capacity": {"red_below": 20, "amber_below": 80},
   "current_draw": {"red_above": 100, "amber_above": 60},
-  "charge_current": {"red_below": 0, "amber_below": 40},
-  "lqi_below": 85,
+  "charge_current": {"red_below": 0, "amber_below": 44},
+  "lqi_below": 70,
   "calibration_offset_above": null
 }
 ```
 
-Note: typical return voltages in the sample data are about 14.3 to 14.7 V, so the default
-amber limit of 15 V on return voltage flags many tests. Lower or disable it if that is noisy.
+The voltage limits come from the real test history (June to December 2026, about 800 wings).
+The jig's own PASS is not a reliable guide: wings that passed came back to the jig at least as
+often as wings that failed. Wings also come back for routine tests and for repairs the jig cannot
+detect, so the rates are rough, but low voltage clearly made a return more likely. Passed wings
+with return voltage at or below 13.5 V came back about twice as often as the rest, and under
+14 V clearly more often; between 14 and 15 V the difference was small. Healthy wings read about 16.2 to 16.6 V battery
+voltage, with return voltage about 0.6 V lower. A battery voltage of exactly 13.5 V is the
+lowest the jig reports (a flat battery).
+
 Warnings are not included in the COPY FOR IFS text.
 
 ## Failures/replacements and voltage history
@@ -139,7 +153,7 @@ Two extra warnings use this:
 
 Both are `warnings` settings; `null` (or `false`) turns them off. `repeat_issue` can also be
 `"red"`: then only red-level voltage issues (13.5 V or below by default) count as a repeat, which
-is quieter because the default amber limit of 15 V flags most return voltages.
+is quieter.
 
 The **List of frequently repaired or tested wings** (small link at the bottom of every page) ranks wings by number of failures/replacements, with first
 and last seen, average interval and last result. It lists wings with 2 or more by default;
@@ -175,7 +189,7 @@ network (with `"host": "0.0.0.0"`) see them read-only.
 | `sync_interval_seconds` | `15` | Background sync period |
 | `remote_dir` | `/PALM/Files/Activity` | Folder on the jigs |
 | `file_pattern` | `Activity_Test_*.txt` | Which files to import |
-| `pass_requires` | all four approvals | Flags that must be 1 for PASS (see above) |
+| `pass_requires` | communication, calibration, power | Flags that must be 1 for PASS (see above) |
 | `warnings` | see Warnings | Limits for the warnings (all optional) |
 | `failure_gap_hours` | `12` | Tests of a wing closer together than this are one failure/replacement |
 | `host` / `port` | `127.0.0.1` / `5000` | Where the web app listens |

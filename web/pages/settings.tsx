@@ -159,18 +159,20 @@ function VoltageFields({
   limits,
   onChange,
   isReadOnly,
+  amberFallback = 15,
 }: {
   title: string;
   limits: VoltageLimits;
   onChange: (limits: VoltageLimits) => void;
   isReadOnly: boolean;
+  amberFallback?: number;
 }) {
   return (
     <LevelFields
       title={title}
       limits={limits}
       red={{key: 'red_at_or_below', label: 'Red at or below', fallback: 13.5}}
-      amber={{key: 'amber_below', label: 'Amber below', fallback: 15}}
+      amber={{key: 'amber_below', label: 'Amber below', fallback: amberFallback}}
       units="V"
       onChange={v => onChange(v as VoltageLimits)}
       isReadOnly={isReadOnly}
@@ -440,6 +442,7 @@ export default function SettingsPage() {
                   title="Return voltage"
                   limits={rules.return_voltage}
                   onChange={v => updateRules({return_voltage: v})}
+                  amberFallback={14}
                   isReadOnly={isReadOnly}
                 />
               </VStack>
@@ -478,7 +481,7 @@ export default function SettingsPage() {
                   description="Red below 0 means the battery drains instead of charging. No warning when the jig did not measure it."
                   limits={rules.charge_current}
                   red={{key: 'red_below', label: 'Red below', fallback: 0}}
-                  amber={{key: 'amber_below', label: 'Amber below', fallback: 40}}
+                  amber={{key: 'amber_below', label: 'Amber below', fallback: 44}}
                   units="mA"
                   step={1}
                   onChange={v => updateRules({charge_current: v})}
@@ -490,7 +493,7 @@ export default function SettingsPage() {
                     label="Warn when LQI is below"
                     value={rules.lqi_below}
                     onChange={v => updateRules({lqi_below: v})}
-                    fallback={85}
+                    fallback={70}
                     step={1}
                     min={0}
                     isReadOnly={isReadOnly}
@@ -520,7 +523,7 @@ export default function SettingsPage() {
             <SettingsSection
               title="Other warnings"
               isNarrow={isNarrow}
-              description="Firmware, humidity, a changed PCB, and wings that keep coming back.">
+              description="Firmware, humidity, a dead sensor, a changed PCB, and wings that keep coming back.">
               <VStack gap={6}>
                 <VStack gap={2}>
                   <LevelHeading level="red" label="Old firmware" />
@@ -547,6 +550,15 @@ export default function SettingsPage() {
                     step={1}
                     min={0}
                     isReadOnly={isReadOnly}
+                  />
+                </VStack>
+                <VStack gap={2}>
+                  <LevelHeading level="amber" label="Sensor not reading" />
+                  <Switch
+                    label="Warn when humidity reads 0 % or temperature reads -20 °C or lower"
+                    value={rules.sensor_not_reading}
+                    onChange={v => updateRules({sensor_not_reading: v})}
+                    isDisabled={isReadOnly}
                   />
                 </VStack>
                 <VStack gap={2}>
