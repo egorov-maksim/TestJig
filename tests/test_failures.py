@@ -156,43 +156,15 @@ def test_summarize_wings():
     assert by["B"]["count"] == 1 and by["B"]["avg_interval_days"] is None and by["B"]["last_id"] == 5
 
 
-# ---- Task 5: voltage graph -------------------------------------------------
+# ---- voltage levels (drawn by the React voltage chart) -----------------------------
 
 import charts  # noqa: E402
 
 
-def chart(rows, settings=SET):
-    return str(charts.voltage_chart(episodes.analyze(rows, settings, 12), settings))
-
-
-def test_chart_hidden_for_single_test():
-    assert chart([t(1, "2026-12-01T10:00:00")]) == ""
-    assert chart([]) == ""
-
-
-def test_chart_points_lines_and_breach_classes():
-    rows = [t(1, "2026-12-01T10:00:00", bat=13.5, ret=16.4), t(2, "2026-12-01T11:00:00", bat=14.9, ret=None),
-            t(3, "2026-12-10T10:00:00", bat=16.4, ret=15.0)]
-    svg = chart(rows)
-    assert svg.startswith("<svg") and svg.count("<circle") == 5          # 3 battery + 2 return (None skipped)
-    assert svg.count("breach-red") == 1 and svg.count("breach-amber") == 1  # 13.5 red, 14.9 amber; 15.0 is fine
-    assert svg.count('class="limit-red"') == 1 and svg.count('class="limit-amber"') == 1  # shared values drawn once
-    assert svg.count('class="divider"') == 1                              # two failures/replacements
-    assert "2026-12-01" in svg and "2026-12-10" in svg
-    assert "battery 13.5 V" in svg and "return 16.4 V" in svg
-
-
-def test_chart_without_limits_and_with_missing_values():
-    none = resolve_warnings({"battery_voltage": None, "return_voltage": None})
-    svg = chart([t(1, "2026-12-01T10:00:00", bat=13.0), t(2, "2026-12-09T10:00:00")], none)
-    assert "limit-red" not in svg and "limit-amber" not in svg and "breach" not in svg
-    blank = chart([t(1, "2026-12-01T10:00:00", bat=None, ret=None), t(2, "2026-12-09T10:00:00", bat=None, ret=None)])
-    assert blank.startswith("<svg") and "<circle" not in blank
-
-
-def test_chart_escapes_text():
-    svg = chart([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-02T10:00:00<script>alert(1)</script>")])
-    assert "<script>" not in svg and "&lt;script&gt;" in svg
+def test_voltage_level():
+    limits = {"red_at_or_below": 13.5, "amber_below": 14.0}
+    assert [charts.level(v, limits) for v in (None, 13.5, 13.9, 14.0)] == [None, "red", "amber", None]
+    assert charts.level(12, {"red_at_or_below": None, "amber_below": None}) is None
 
 
 # ---- review fixes ------------------------------------------------------------
@@ -246,14 +218,3 @@ def test_unreadable_dates_do_not_inflate_the_window_or_the_summary():
     assert a.context[3]["failures_in_window"] == 1          # only itself: its date can't be placed
     unreadable = episodes.analyze([t(1, "garbage"), t(2, "garbage2")], SET, 12)
     assert unreadable.count == 2 and unreadable.span_days is None and unreadable.avg_interval_days is None
-
-
-def test_chart_labels_thin_out_when_crowded():
-    def many(n):
-        return [t(i, f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}T10:00:00") for i in range(n)]
-    three = chart([t(1, "2026-12-01T10:00:00"), t(2, "2026-12-09T10:00:00"), t(3, "2026-12-20T10:00:00")])
-    assert ">#1 2026-12-01<" in three                          # roomy: number and date
-    ten = chart(many(10))
-    assert "#1 2026-" not in ten and ">#1<" in ten            # crowded: number only (date stays in the tooltip)
-    assert "2026-01-02" in ten
-    assert chart(many(40)).count('class="ep-label"') < 40      # very crowded: not every label is drawn

@@ -4,7 +4,7 @@ import models
 LABEL_WIDTH = 32
 
 # Approval columns a test may be required to pass. Which ones actually count is
-# set by "pass_requires" in config.json (default: all of them).
+# set by "pass_requires" in config.json (default: all but environmental_approved).
 APPROVAL_COLUMNS = [
     "communication_approved",
     "calibration_approved",

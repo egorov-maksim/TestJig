@@ -147,13 +147,14 @@ def test_pass_rule_is_configurable(cfg):
     assert report.is_pass(row, []) is None
 
 
-def test_badges_follow_config_and_can_be_hidden(cfg):
+
+def test_results_follow_config_and_can_be_hidden(cfg):
     cfg["pass_requires"] = ["calibration_approved"]
-    html = client(cfg).get("/").get_data(as_text=True)
-    assert "FAIL" not in html or "badge text-bg-danger" in html
+    tests = client(cfg).get("/api/tests").get_json()["tests"]
+    assert {t["result"] for t in tests} <= {"pass", "fail"}
     cfg["pass_requires"] = []
-    html = client(cfg).get("/").get_data(as_text=True)
-    assert "PASS" not in html and "FAIL" not in html
+    tests = client(cfg).get("/api/tests").get_json()["tests"]
+    assert tests and all(t["result"] is None for t in tests)
 
 
 def test_bad_pass_requires_is_rejected(tmp_path):
@@ -165,48 +166,63 @@ def test_bad_pass_requires_is_rejected(tmp_path):
         load_config(p)
 
 
-# ---- web ------------------------------------------------------------------
+# ---- the app: one React UI served by Flask ----------------------------------------
 
 def client(cfg):
     sync.sync_all(cfg)
     return create_app(cfg, start_scheduler=False).test_client()
 
 
-def test_home_is_one_newest_first_list_across_jigs(cfg):
-    html = client(cfg).get("/").get_data(as_text=True)
-    assert html.index("W26738") < html.index("W40498") < html.index("W34505")
-    assert "W99999" in html and "Jig 1" in html and "Jig 2" in html
+def test_pages_serve_the_react_app(cfg, monkeypatch, tmp_path):
+    import app as appmod
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text('<!doctype html><div id="root"></div>')
+    (dist / "assets" / "main.js").write_text("console.log(1)")
+    monkeypatch.setattr(appmod, "DIST_DIR", dist)
+    c = client(cfg)
+    for url in ("/", "/wings", "/wings?min=3", "/test/1", "/settings"):
+        r = c.get(url)
+        assert r.status_code == 200 and 'id="root"' in r.get_data(as_text=True), url
+        assert r.headers["Cache-Control"] == "no-cache", url
+    asset = c.get("/assets/main.js")
+    assert asset.status_code == 200 and "max-age" in asset.headers["Cache-Control"]
+    assert c.get("/nope").status_code == 404
+    r = c.get("/api/nope")
+    assert r.status_code == 404 and r.get_json() == {"error": "Not found."}
+
+
+def test_missing_build_says_how_to_build(cfg, monkeypatch, tmp_path):
+    import app as appmod
+    monkeypatch.setattr(appmod, "DIST_DIR", tmp_path / "missing")
+    r = client(cfg).get("/")
+    assert r.status_code == 503 and "npm run build" in r.get_data(as_text=True)
+
+
+def test_old_server_pages_are_gone(cfg):
+    c = client(cfg)
+    assert c.post("/sync").status_code in (404, 405)
+    assert c.post("/settings", data={"config": "{}"}).status_code in (404, 405)
+
+
+def test_health(cfg):
+    assert client(cfg).get("/api/health").get_json() == {"ok": True}
 
 
 def test_search_by_full_or_partial_serial_over_all_history(cfg):
     c = client(cfg)
     for q in ("W28378", "28378", "w28378"):
-        html = c.get("/", query_string={"q": q}).get_data(as_text=True)
-        assert html.count("/test/") == 3, q
-    assert "No tests found" in c.get("/", query_string={"q": "nope"}).get_data(as_text=True)
+        tests = c.get("/api/tests", query_string={"q": q}).get_json()["tests"]
+        assert len(tests) == 3 and {t["serial_no"] for t in tests} == {"W28378"}, q
+    for q in ("nope", "%"):
+        assert c.get("/api/tests", query_string={"q": q}).get_json()["tests"] == [], q
 
 
-def test_search_treats_wildcards_literally(cfg):
-    assert "No tests found" in client(cfg).get("/", query_string={"q": "%"}).get_data(as_text=True)
-
-
-def test_detail_page_has_copy_button_report_and_history(cfg):
-    c = client(cfg)
-    conn = models.connect(cfg["database"])
-    tid = conn.execute("SELECT id FROM tests WHERE serial_no='W28378' ORDER BY test_timestamp LIMIT 1").fetchone()[0]
-    html = c.get(f"/test/{tid}").get_data(as_text=True)
-    assert "COPY FOR IFS" in html and "History for W28378" in html and "Copy full report" not in html
-    assert html.count("/test/") >= 3
-    assert c.get("/test/99999").status_code == 404
-
-
-def test_sync_now_button(cfg):
+def test_latest_endpoint_changes_when_tests_arrive(cfg):
     c = create_app(cfg, start_scheduler=False).test_client()
-    r = c.post("/sync", headers={"Referer": "/wings"})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/")   # always back to the main list
-    r = c.post("/sync", follow_redirects=True)
-    assert r.status_code == 200 and "Sync finished" in r.get_data(as_text=True)
-    assert count(cfg) == 22
+    assert c.get("/api/latest").get_json() == {"id": 0}
+    sync.sync_all(cfg)
+    assert c.get("/api/latest").get_json()["id"] > 0
 
 
 # ---- previous MAC (used by the MAC-changed warning) ----------------------------
@@ -259,9 +275,7 @@ def test_prev_mac_skips_blank_macs(cfg):
     assert rows["11"]["prev_mac"] == "M1"
 
 
-# ---- warnings in the pages -----------------------------------------------------
-
-import re  # noqa: E402
+# ---- warnings -------------------------------------------------------------------
 
 from config import resolve_warnings  # noqa: E402
 
@@ -273,45 +287,53 @@ def _id(cfg, serial, ts):
     return conn.execute("SELECT id FROM tests WHERE serial_no=? AND test_timestamp=?", (serial, ts)).fetchone()[0]
 
 
-def test_detail_shows_warning_box(cfg):
+def _detail(c, tid):
+    return c.get(f"/api/tests/{tid}").get_json()
+
+
+def _messages(c, tid):
+    return [w["message"] for w in _detail(c, tid)["test"]["warnings"]]
+
+
+def test_detail_has_warnings(cfg):
     c = client(cfg)
-    html = c.get(f"/test/{_id(cfg, 'W26738', '2026-12-04T22:35:46')}").get_data(as_text=True)
-    assert "warning-box" in html and MAC_MSG in html and "Confirm the correct serial number" in html
-    clean = c.get(f"/test/{_id(cfg, 'W34222', '2026-12-04T00:52:10')}").get_data(as_text=True)
-    assert "warning-box" not in clean
+    msgs = _messages(c, _id(cfg, "W26738", "2026-12-04T22:35:46"))
+    assert any(MAC_MSG in m and "Confirm the correct serial number" in m for m in msgs)
+    assert _messages(c, _id(cfg, "W34222", "2026-12-04T00:52:10")) == []
 
 
-def test_detail_shows_voltage_warnings_and_keeps_badge(cfg):
+def test_voltage_warnings_keep_pass(cfg):
     c = client(cfg)
-    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
-    assert "Low battery voltage (13.5 V)." in html and "Low return voltage (11.51 V)." in html
-    assert "PASS" in html  # warnings do not change PASS/FAIL
+    data = _detail(c, _id(cfg, "W40498", "2026-12-04T13:01:59"))
+    msgs = [w["message"] for w in data["test"]["warnings"]]
+    assert "Low battery voltage (13.5 V)." in msgs and "Low return voltage (11.51 V)." in msgs
+    assert data["test"]["result"] == "pass"  # warnings do not change PASS/FAIL
 
 
-def test_list_and_history_show_marker_with_message(cfg):
+def test_list_and_history_carry_warnings(cfg):
     c = client(cfg)
-    index = c.get("/").get_data(as_text=True)
-    assert 'class="warn-marker warn-red"' in index and "Low battery voltage (13.5 V)." in index
-    detail = c.get(f"/test/{_id(cfg, 'W22496', '2026-12-02T07:23:15')}").get_data(as_text=True)
-    assert detail.count("warn-marker") >= 1  # history panel marks the test whose MAC changed
+    listed = c.get("/api/tests").get_json()["tests"]
+    assert any(w["level"] == "red" and w["message"] == "Low battery voltage (13.5 V)."
+               for t in listed for w in t["warnings"])
+    history = _detail(c, _id(cfg, "W22496", "2026-12-02T07:23:15"))["history"]
+    assert any(h["warnings"] for h in history)  # the test whose MAC changed
 
 
 def test_warnings_are_not_in_ifs_text(cfg):
     c = client(cfg)
-    html = c.get(f"/test/{_id(cfg, 'W40498', '2026-12-04T13:01:59')}").get_data(as_text=True)
-    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
-    assert "Low battery" not in ifs and "Confirm" not in ifs and "Humidity" in ifs  # the parameter, not the warning
+    ifs = _detail(c, _id(cfg, "W40498", "2026-12-04T13:01:59"))["ifs_report"]
+    assert "Low battery" not in ifs and "Confirm" not in ifs and "Humidity" in ifs
 
 
 def test_limits_follow_config(cfg):
     tid = lambda: _id(cfg, "W10941", "2026-12-03T10:25:36")  # humidity 66
-    assert "Humidity 66%" in client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
+    assert any("Humidity 66%" in m for m in _messages(client(cfg), tid()))
     cfg["warnings"] = resolve_warnings({"humidity_above": 70, "return_voltage": None})
-    html = client(cfg).get(f"/test/{tid()}").get_data(as_text=True)
-    assert "Humidity 66%" not in html and "Low return voltage" not in html
+    msgs = _messages(client(cfg), tid())
+    assert not any("Humidity 66%" in m or "Low return voltage" in m for m in msgs)
 
 
-# ---- failure/replacement warnings on the pages ------------------------------
+# ---- failure/replacement warnings and history --------------------------------------
 
 def _add(cfg, serial, ts, bat=16.4, ret=16.4, ip="10.31.146.130"):
     conn = models.init_db(cfg["database"])
@@ -323,10 +345,8 @@ def _add(cfg, serial, ts, bat=16.4, ret=16.4, ip="10.31.146.130"):
                         (serial, ts, ip)).fetchone()[0]
 
 
-def _box(html):
-    """Text of the warning box on a detail page ('' when there is none)."""
-    m = re.search(r'class="warning-box.*?<div class="row g-3">', html, re.S)
-    return m.group(0) if m else ""
+def _app(cfg):
+    return create_app(cfg, start_scheduler=False).test_client()
 
 
 def test_tests_for_serials_groups_and_orders(cfg):
@@ -341,73 +361,66 @@ def test_tests_for_serials_groups_and_orders(cfg):
     assert len(stubs) == 22 and set(stubs[0].keys()) == {"id", "serial_no", "test_timestamp"}
 
 
-def test_detail_shows_frequent_warning(cfg):
+def test_frequent_warning(cfg):
     sync.sync_all(cfg)
     first = _add(cfg, "WFREQ", "2026-11-01T10:00:00")
     _add(cfg, "WFREQ", "2026-11-11T10:00:00")
     last = _add(cfg, "WFREQ", "2026-11-21T10:00:00")
-    c = create_app(cfg, start_scheduler=False).test_client()
+    c = _app(cfg)
     msg = "This wing has had 3 failures/replacements in the last 90 days."
-    assert msg in _box(c.get(f"/test/{last}").get_data(as_text=True))
-    assert _box(c.get(f"/test/{first}").get_data(as_text=True)) == ""
+    assert any(msg in m for m in _messages(c, last))
+    assert _messages(c, first) == []
+    listed = c.get("/api/tests", query_string={"q": "WFREQ"}).get_json()["tests"]
+    assert any(msg in w["message"] for t in listed for w in t["warnings"])
+    assert "failures/replacements" not in _detail(c, last)["ifs_report"]
 
 
-def test_detail_shows_same_issue_warning(cfg):
+def test_same_issue_warning(cfg):
     sync.sync_all(cfg)
     a = _add(cfg, "WSAME", "2026-12-01T10:00:00", bat=13.0)
     b = _add(cfg, "WSAME", "2026-12-10T10:00:00", bat=13.0)
-    c = create_app(cfg, start_scheduler=False).test_client()
-    box = _box(c.get(f"/test/{b}").get_data(as_text=True))
+    c = _app(cfg)
     assert ("Same issue as before: low battery voltage was also recorded in "
-            "failure/replacement #1 (2026-12-01).") in box
-    assert "Same issue as before" not in _box(c.get(f"/test/{a}").get_data(as_text=True))
+            "failure/replacement #1 (2026-12-01).") in _messages(c, b)
+    assert not any("Same issue as before" in m for m in _messages(c, a))
 
 
-def test_list_marker_includes_new_warnings_and_ifs_text_is_clean(cfg):
-    sync.sync_all(cfg)
-    for d in ("2026-11-01", "2026-11-11", "2026-11-21"):
-        last = _add(cfg, "WFREQ", f"{d}T10:00:00")
-    c = create_app(cfg, start_scheduler=False).test_client()
-    index = c.get("/", query_string={"q": "WFREQ"}).get_data(as_text=True)
-    assert "3 failures/replacements in the last 90 days" in index and "warn-marker" in index
-    html = c.get(f"/test/{last}").get_data(as_text=True)
-    ifs = re.search(r'<pre id="ifs-report"[^>]*>(.*?)</pre>', html, re.S).group(1)
-    assert "failures/replacements" not in ifs
-
-
-# ---- wing history section ------------------------------------------------------
-
-def test_detail_shows_failure_replacement_history(cfg):
+def test_failure_replacement_history(cfg):
     sync.sync_all(cfg)
     _add(cfg, "WHIST", "2026-12-01T10:00:00", bat=13.0)
     _add(cfg, "WHIST", "2026-12-01T10:20:00")
     last = _add(cfg, "WHIST", "2026-12-15T09:00:00")
-    c = create_app(cfg, start_scheduler=False).test_client()
-    html = c.get(f"/test/{last}").get_data(as_text=True)
-    assert "2 failures/replacements in 14 days, every ~14 days on average" in html
-    assert "<svg" in html and 'class="voltage-chart"' in html
-    assert html.index("#2") < html.index("#1")                  # newest first
-    assert re.search(r"<tr[^>]*active-test", html)               # current one highlighted
-    lowered = html.lower()
-    assert "visit" not in lowered and "returned" not in lowered
+    an = _detail(_app(cfg), last)["analysis"]
+    assert an["count"] == 2 and an["span_days"] == 14 and round(an["avg_interval_days"]) == 14
+    assert [e["test_count"] for e in an["episodes"]] == [2, 1]
+    assert [e["includes_current"] for e in an["episodes"]] == [False, True]
+    assert an["episodes"][0]["issues"] == ["battery_voltage"]
+    assert len(an["points"]) == 3
 
 
-def test_detail_hides_history_for_single_test(cfg):
+def test_single_test_has_no_history(cfg):
     sync.sync_all(cfg)
     tid = _add(cfg, "WONCE", "2026-12-01T10:00:00")
-    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
-    assert "voltage-chart" not in html and "failure-table" not in html
+    assert _detail(_app(cfg), tid)["analysis"] is None
 
 
-def test_one_failure_with_retests_says_so(cfg):
+def test_one_failure_with_retests(cfg):
     sync.sync_all(cfg)
     _add(cfg, "WRETEST", "2026-12-01T10:00:00")
     tid = _add(cfg, "WRETEST", "2026-12-01T10:30:00")
-    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
-    assert "1 failure/replacement (2 tests)" in html and "voltage-chart" in html
+    an = _detail(_app(cfg), tid)["analysis"]
+    assert an["count"] == 1 and an["episodes"][0]["test_count"] == 2
 
 
-# ---- Repeat wings page -----------------------------------------------------------
+def test_unreadable_timestamps_give_clean_numbers(cfg):
+    sync.sync_all(cfg)
+    _add(cfg, "WBAD", "garbage-1")
+    bad = _add(cfg, "WBAD", "garbage-2")
+    an = _detail(_app(cfg), bad)["analysis"]
+    assert an["count"] == 2 and an["span_days"] in (None, 0)
+
+
+# ---- frequently repaired or tested wings -------------------------------------------
 
 def _wing_setup(cfg):
     sync.sync_all(cfg)
@@ -416,117 +429,137 @@ def _wing_setup(cfg):
     for d in ("2026-12-10", "2026-12-12"):
         _add(cfg, "WBBB", f"{d}T10:00:00")
     _add(cfg, "WCCC", "2026-12-12T10:00:00")
-    return a_last, create_app(cfg, start_scheduler=False).test_client()
+    return a_last, _app(cfg)
 
 
-def test_wings_page_ranks_by_count(cfg):
+# ---- JSON API -----------------------------------------------------------------
+
+def test_api_tests_is_the_home_list_as_json(cfg):
+    data = client(cfg).get("/api/tests").get_json()
+    serials = [t["serial_no"] for t in data["tests"]]
+    assert serials.index("W26738") < serials.index("W40498") < serials.index("W34505")
+    assert "W99999" in serials
+    assert {t["jig"] for t in data["tests"]} == {"Jig 1", "Jig 2"}
+    assert data["page"] == 1 and data["has_more"] is False
+    assert [j["name"] for j in data["jigs"]] == ["Jig 1", "Jig 2"]
+    assert all(j["last_success"] and not j["last_error"] for j in data["jigs"])
+    w34505 = next(t for t in data["tests"] if t["serial_no"] == "W34505")
+    assert w34505["result"] == "fail"  # environmental = 0, and this config needs all four approvals
+    assert w34505["firmware_version"] == w34505["firmware_version"].strip()
+
+
+def test_api_tests_result_follows_pass_requires(cfg):
+    cfg["pass_requires"] = []
+    tests = client(cfg).get("/api/tests").get_json()["tests"]
+    assert tests and all(t["result"] is None for t in tests)
+
+
+def test_api_sync_reports_new_tests(cfg):
+    c = create_app(cfg, start_scheduler=False).test_client()
+    first = c.post("/api/sync").get_json()
+    assert first["new_tests"] > 0 and first["errors"] == {}
+    assert c.post("/api/sync").get_json()["new_tests"] == 0
+
+
+def _first_id(cfg, serial):
+    conn = models.connect(cfg["database"])
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? ORDER BY test_timestamp LIMIT 1",
+                        (serial,)).fetchone()[0]
+
+
+def test_api_test_detail(cfg):
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    data = c.get(f"/api/tests/{tid}").get_json()
+    assert data["test"]["id"] == tid and data["test"]["serial_no"] == "W28378"
+    assert len(data["fields"]) == len(data["ifs_report"].splitlines())
+    assert ["SerialNo", "W28378"] in data["fields"]
+    assert [h["id"] for h in data["history"]].count(tid) == 1
+    assert len(data["history"]) == 3
+    stamps = [h["test_timestamp"] for h in data["history"]]
+    assert stamps == sorted(stamps, reverse=True)  # newest first
+
+
+def test_api_test_detail_analysis(cfg):
+    # W28378's return voltages are 14.3-14.7 V: under the default 14 V amber limit they are
+    # fine, so use the older 15 V limit to see them flagged on the chart.
+    from config import resolve_warnings
+    cfg["warnings"] = resolve_warnings({"return_voltage": {"amber_below": 15.0}})
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    an = c.get(f"/api/tests/{tid}").get_json()["analysis"]
+    assert an["count"] == len(an["episodes"]) >= 1
+    assert [e["number"] for e in an["episodes"]] == list(range(1, an["count"] + 1))
+    assert sum(e["test_count"] for e in an["episodes"]) == len(an["points"]) == 3
+    assert sum(e["includes_current"] for e in an["episodes"]) == 1
+    assert set(an["limits"]) == {"battery_voltage", "return_voltage", "current_draw", "charge_current"}
+    low = [p for p in an["points"] if p["return_level"]]
+    assert low and all(p["return_level"] in ("red", "amber") for p in low)
+    # Currents: draw as a size (the jig writes it negative), charge as written.
+    draws = sorted(p["current_draw"] for p in an["points"])
+    assert draws == [24, 36, 44]
+    assert sorted(p["charge_current"] for p in an["points"] if p["charge_current"] is not None) == [48, 56]
+    first = min(an["points"], key=lambda p: p["test_timestamp"])
+    assert first["charge_current"] is None and first["charge_current_level"] is None   # not measured
+    assert all(p["current_draw_level"] is None for p in an["points"])
+
+
+def test_current_levels_follow_limits(cfg):
+    sync.sync_all(cfg)
+    c = _app(cfg)
+    an = c.get(f"/api/tests/{_first_id(cfg, 'W26738')}").get_json()["analysis"]
+    hot = [p for p in an["points"] if p["current_draw"] == 108]
+    assert hot and hot[0]["current_draw_level"] == "red"
+    drained = [p for p in an["points"] if p["charge_current"] is not None and p["charge_current"] < 0]
+    assert drained and drained[0]["charge_current_level"] == "red"
+
+
+def test_api_test_detail_single_test_has_no_analysis(cfg):
+    c = client(cfg)
+    data = c.get(f"/api/tests/{_first_id(cfg, 'W99999')}").get_json()
+    assert len(data["history"]) == 1 and data["analysis"] is None
+
+
+def test_api_test_detail_404(cfg):
+    r = client(cfg).get("/api/tests/99999")
+    assert r.status_code == 404 and "error" in r.get_json()
+
+
+def test_api_wings_ranks_by_count(cfg):
     a_last, c = _wing_setup(cfg)
-    html = c.get("/wings").get_data(as_text=True)
-    assert html.index("WAAA") < html.index("WBBB") < html.index("W26738")   # 3, then 2 (newest first)
-    assert "WCCC" not in html and "W34222" not in html                     # a single failure/replacement is not listed
-    assert f'href="/test/{a_last}"' in html                                 # links to the wing's last test
-    assert "every ~10 days" in html or "~10 days" in html
-    lowered = html.lower()
-    assert "visit" not in lowered and "returned" not in lowered
+    data = c.get("/api/wings").get_json()
+    assert data["min"] == 2 and data["page"] == 1 and data["has_more"] is False
+    assert data["gap_hours"] == 12
+    serials = [w["serial_no"] for w in data["wings"]]
+    assert serials[:3] == ["WAAA", "WBBB", "W26738"]                        # 3, then 2 (newest first)
+    assert "WCCC" not in serials and "W34222" not in serials                # one failure/replacement: not listed
+    waaa = data["wings"][0]
+    assert waaa["count"] == 3 and waaa["last_id"] == a_last
+    assert waaa["last_result"] in ("pass", "fail", None)
+    assert round(waaa["avg_interval_days"]) == 10
 
 
-def test_wings_min_param(cfg):
+def test_api_wings_min_param(cfg):
     _a, c = _wing_setup(cfg)
-    three = c.get("/wings?min=3").get_data(as_text=True)
-    assert "WAAA" in three and "WBBB" not in three
-    for bad in ("abc", "0", "-4", ""):
-        assert "WBBB" in c.get(f"/wings?min={bad}").get_data(as_text=True), bad
+    three = c.get("/api/wings?min=3").get_json()
+    assert three["min"] == 3 and [w["serial_no"] for w in three["wings"]] == ["WAAA"]
+    for bad, expected in (("abc", 2), ("0", 1), ("-4", 1), ("", 2)):
+        data = c.get(f"/api/wings?min={bad}").get_json()
+        assert data["min"] == expected, bad
+        assert "WBBB" in [w["serial_no"] for w in data["wings"]], bad
+    assert c.get("/api/wings?min=50").get_json()["wings"] == []
 
 
-def test_wings_empty_state_and_nav_link(cfg):
-    _a, c = _wing_setup(cfg)
-    assert "No wings with 50 or more failures/replacements" in c.get("/wings?min=50").get_data(as_text=True)
-    home = c.get("/").get_data(as_text=True)
-    assert 'href="/wings"' in home and "List of frequently repaired or tested wings" in home
-    assert "Repeat wings" not in home
-
-
-def test_main_list_links_and_sortable_tables(cfg):
-    a_last, c = _wing_setup(cfg)
-    home = c.get("/").get_data(as_text=True)
-    assert "text-primary" in re.search(r'<a class="navbar-brand[^>]*>', home).group(0)
-    assert 'table-hover align-middle sortable' in home
-    for url in (f"/test/{a_last}", "/wings"):
-        html = c.get(url).get_data(as_text=True)
-        assert "Go to main list" in html and "sortable" in html, url
-
-
-def test_history_is_a_collapsed_panel_below_the_report(cfg):
-    sync.sync_all(cfg)
-    _add(cfg, "WLAYOUT", "2026-12-01T10:00:00")
-    tid = _add(cfg, "WLAYOUT", "2026-12-15T10:00:00")
-    html = create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
-    assert html.index('id="ifs-report"') < html.index("history-card")        # report first, history last
-    tag = re.search(r"<details[^>]*history-card[^>]*>", html).group(0)
-    assert " open" not in tag                                                  # collapsed by default
-    summary = re.search(r"<summary.*?</summary>", html, re.S).group(0)
-    assert "2 failures/replacements" in summary                                # headline visible when collapsed
-
-
-# ---- deferred review items (pages) ------------------------------------------------
-
-def _page(cfg, tid):
-    return create_app(cfg, start_scheduler=False).test_client().get(f"/test/{tid}").get_data(as_text=True)
-
-
-def test_day_wording_singular_and_same_day(cfg):
-    sync.sync_all(cfg)
-    _add(cfg, "WSD", "2026-12-01T00:00:00")
-    sd = _add(cfg, "WSD", "2026-12-01T12:30:00")
-    html = _page(cfg, sd)
-    assert "2 failures/replacements on the same day" in html and "same day" in html.split("failure-table")[1]
-    assert "0 days" not in html and "every ~0" not in html
-    _add(cfg, "WONE", "2026-12-01T10:00:00")
-    one = _add(cfg, "WONE", "2026-12-02T10:00:00")
-    html = _page(cfg, one)
-    assert "in 1 day, every ~1 day on average" in html and "1 days" not in html
-
-
-def test_unreadable_timestamps_show_clean_summary(cfg):
-    sync.sync_all(cfg)
-    _add(cfg, "WBAD", "garbage-1")
-    bad = _add(cfg, "WBAD", "garbage-2")
-    html = _page(cfg, bad)
-    assert "2 failures/replacements" in html
-    assert "None" not in html and "in 0 days" not in html
-
-
-def test_marker_order_and_no_duplicate_header_marker(cfg):
-    sync.sync_all(cfg)
-    tid = _id(cfg, "W26738", "2026-12-04T22:35:46")
-    html = _page(cfg, tid)
-    assert "warn-marker" not in html.split('class="row g-3"')[0]            # header: only the box, no extra sign
-    panel = html.split("History for")[1]
-    assert re.search(r'badge text-bg-[a-z]+">(PASS|FAIL)</span>\s*<span class="warn-marker', panel)  # badge, then sign
-
-
-def test_wings_paging_and_min_zero(cfg):
+def test_api_wings_paging(cfg):
     sync.sync_all(cfg)
     for i in range(105):
         _add(cfg, f"WPG{i:03d}", "2026-12-01T10:00:00")
         _add(cfg, f"WPG{i:03d}", "2026-12-05T10:00:00")
     _add(cfg, "WSINGLE", "2026-12-01T10:00:00")
     c = create_app(cfg, start_scheduler=False).test_client()
-    p1 = c.get("/wings").get_data(as_text=True)
-    p2 = c.get("/wings?page=2").get_data(as_text=True)
-    assert p1.count('class="fw-semibold"') == 100 and "Next →" in p1 and "Previous" not in p1
-    assert "page=2" in p1 and "← Previous" in p2 and "Next →" not in p2
-    assert p2.count('class="fw-semibold"') == 6                              # 105 + W26738 = 106 repeat wings
-    assert "WSINGLE" not in p1 + p2
-    assert "WSINGLE" in c.get("/wings?min=0").get_data(as_text=True) or "WSINGLE" in c.get("/wings?min=0&page=2").get_data(as_text=True)
-    assert "WSINGLE" not in c.get("/wings?min=abc").get_data(as_text=True) + c.get("/wings?min=abc&page=2").get_data(as_text=True)
+    p1 = c.get("/api/wings").get_json()
+    p2 = c.get("/api/wings?page=2").get_json()
+    assert len(p1["wings"]) == 100 and p1["has_more"] is True
+    assert len(p2["wings"]) == 6 and p2["has_more"] is False
 
-
-def test_latest_endpoint_changes_when_tests_arrive(cfg):
-    import app as appmod, sync
-    c = appmod.create_app(cfg, start_scheduler=False).test_client()
-    assert c.get("/api/latest").get_json() == {"id": 0}
-    assert 'id="live"' in c.get("/").get_data(as_text=True)
-    sync.sync_all(cfg)
-    assert c.get("/api/latest").get_json()["id"] > 0
-    assert 'id="live"' not in c.get("/?page=2").get_data(as_text=True)
+    assert "WSINGLE" not in [w["serial_no"] for w in p1["wings"] + p2["wings"]]
