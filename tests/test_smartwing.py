@@ -1,3 +1,4 @@
+from markupsafe import escape
 import models
 import report
 import sync
@@ -530,3 +531,138 @@ def test_latest_endpoint_changes_when_tests_arrive(cfg):
     sync.sync_all(cfg)
     assert c.get("/api/latest").get_json()["id"] > 0
     assert 'id="live"' not in c.get("/?page=2").get_data(as_text=True)
+
+
+# ---- JSON API (used by the React UI in web/) -------------------------------
+
+def test_api_tests_is_the_home_list_as_json(cfg):
+    data = client(cfg).get("/api/tests").get_json()
+    serials = [t["serial_no"] for t in data["tests"]]
+    assert serials.index("W26738") < serials.index("W40498") < serials.index("W34505")
+    assert {t["jig"] for t in data["tests"]} == {"Jig 1", "Jig 2"}
+    assert data["page"] == 1 and data["has_more"] is False
+    assert [j["name"] for j in data["jigs"]] == ["Jig 1", "Jig 2"]
+    assert all(j["last_success"] and not j["last_error"] for j in data["jigs"])
+    w34505 = next(t for t in data["tests"] if t["serial_no"] == "W34505")
+    assert w34505["result"] == "fail"  # environmental = 0
+    assert w34505["firmware_version"] == w34505["firmware_version"].strip()
+
+
+def test_api_tests_search_matches_the_html_search(cfg):
+    c = client(cfg)
+    for q in ("W28378", "28378", "w28378"):
+        tests = c.get("/api/tests", query_string={"q": q}).get_json()["tests"]
+        assert len(tests) == 3 and {t["serial_no"] for t in tests} == {"W28378"}, q
+    assert c.get("/api/tests", query_string={"q": "%"}).get_json()["tests"] == []
+
+
+def test_api_tests_result_follows_pass_requires(cfg):
+    cfg["pass_requires"] = []
+    tests = client(cfg).get("/api/tests").get_json()["tests"]
+    assert tests and all(t["result"] is None for t in tests)
+
+
+def test_api_tests_carries_the_same_warnings_as_the_page(cfg):
+    c = client(cfg)
+    tests = c.get("/api/tests").get_json()["tests"]
+    warned = [t for t in tests if t["warnings"]]
+    assert warned
+    for t in warned:
+        html = c.get(f"/test/{t['id']}").get_data(as_text=True)
+        for w in t["warnings"]:
+            assert w["level"] in ("red", "amber")
+            assert str(escape(w["message"])) in html
+
+
+def test_api_sync_reports_new_tests(cfg):
+    c = create_app(cfg, start_scheduler=False).test_client()
+    first = c.post("/api/sync").get_json()
+    assert first["new_tests"] > 0 and first["errors"] == {}
+    assert c.post("/api/sync").get_json()["new_tests"] == 0
+
+
+def _first_id(cfg, serial):
+    conn = models.connect(cfg["database"])
+    return conn.execute("SELECT id FROM tests WHERE serial_no=? ORDER BY test_timestamp LIMIT 1",
+                        (serial,)).fetchone()[0]
+
+
+def test_api_test_detail_matches_the_html_page(cfg):
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    data = c.get(f"/api/tests/{tid}").get_json()
+    html = c.get(f"/test/{tid}").get_data(as_text=True)
+    assert data["test"]["id"] == tid and data["test"]["serial_no"] == "W28378"
+    assert str(escape(data["ifs_report"])) in html
+    assert len(data["fields"]) == len(data["ifs_report"].splitlines())
+    assert ["SerialNo", "W28378"] in data["fields"]
+    assert [h["id"] for h in data["history"]].count(tid) == 1
+    assert len(data["history"]) == 3
+    stamps = [h["test_timestamp"] for h in data["history"]]
+    assert stamps == sorted(stamps, reverse=True)  # newest first, as on the page
+    for w in data["test"]["warnings"]:
+        assert str(escape(w["message"])) in html
+
+
+def test_api_test_detail_analysis(cfg):
+    c = client(cfg)
+    tid = _first_id(cfg, "W28378")
+    an = c.get(f"/api/tests/{tid}").get_json()["analysis"]
+    assert an["count"] == len(an["episodes"]) >= 1
+    assert [e["number"] for e in an["episodes"]] == list(range(1, an["count"] + 1))
+    assert sum(e["test_count"] for e in an["episodes"]) == len(an["points"]) == 3
+    assert sum(e["includes_current"] for e in an["episodes"]) == 1
+    assert set(an["limits"]) == {"battery_voltage", "return_voltage"}
+    low = [p for p in an["points"] if p["return_level"]]
+    assert low and all(p["return_level"] in ("red", "amber") for p in low)
+
+
+def test_api_test_detail_single_test_has_no_analysis(cfg):
+    c = client(cfg)
+    data = c.get(f"/api/tests/{_first_id(cfg, 'W99999')}").get_json()
+    assert len(data["history"]) == 1 and data["analysis"] is None
+
+
+def test_api_test_detail_404(cfg):
+    r = client(cfg).get("/api/tests/99999")
+    assert r.status_code == 404 and "error" in r.get_json()
+
+
+def test_api_wings_matches_the_html_page(cfg):
+    a_last, c = _wing_setup(cfg)
+    data = c.get("/api/wings").get_json()
+    assert data["min"] == 2 and data["page"] == 1 and data["has_more"] is False
+    assert data["gap_hours"] == 12
+    serials = [w["serial_no"] for w in data["wings"]]
+    assert serials[:3] == ["WAAA", "WBBB", "W26738"]                        # same order as /wings
+    assert "WCCC" not in serials
+    waaa = data["wings"][0]
+    assert waaa["count"] == 3 and waaa["last_id"] == a_last
+    assert waaa["last_result"] in ("pass", "fail", None)
+    assert round(waaa["avg_interval_days"]) == 10
+    html = c.get("/wings").get_data(as_text=True)
+    for w in data["wings"]:
+        assert f'href="/test/{w["last_id"]}"' in html
+
+
+def test_api_wings_min_param(cfg):
+    _a, c = _wing_setup(cfg)
+    three = c.get("/api/wings?min=3").get_json()
+    assert three["min"] == 3 and [w["serial_no"] for w in three["wings"]] == ["WAAA"]
+    for bad, expected in (("abc", 2), ("0", 1), ("-4", 1), ("", 2)):
+        data = c.get(f"/api/wings?min={bad}").get_json()
+        assert data["min"] == expected, bad
+        assert "WBBB" in [w["serial_no"] for w in data["wings"]], bad
+    assert c.get("/api/wings?min=50").get_json()["wings"] == []
+
+
+def test_api_wings_paging(cfg):
+    sync.sync_all(cfg)
+    for i in range(105):
+        _add(cfg, f"WPG{i:03d}", "2026-12-01T10:00:00")
+        _add(cfg, f"WPG{i:03d}", "2026-12-05T10:00:00")
+    c = create_app(cfg, start_scheduler=False).test_client()
+    p1 = c.get("/api/wings").get_json()
+    p2 = c.get("/api/wings?page=2").get_json()
+    assert len(p1["wings"]) == 100 and p1["has_more"] is True
+    assert len(p2["wings"]) == 6 and p2["has_more"] is False

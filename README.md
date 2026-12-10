@@ -139,15 +139,23 @@ Click any column heading to sort a table by it; click again to reverse. Sorting 
 
 ## Settings page
 
-**Settings** (link at the bottom of every page) shows the rules in force (the warning thresholds above, the
-failure/replacement gap and what PASS needs) and lets you edit `config.json` in the browser.
-**Save** checks the settings first and saves nothing if they are wrong (the page says why).
-The previous file is kept as `config.json.bak`. Jig passwords show as `********`; leave them
-like that to keep them. Warnings, PASS/FAIL and `failure_gap_hours` apply as soon as you save;
-jigs, sync interval, host, port and database need a restart.
+**Settings** changes the warning limits, failure/replacement grouping, the PASS rule and the
+jigs without opening `config.json`.
+
+- In the React UI (`/settings`, in the top bar): a form. Each limit has an on/off switch; the
+  save bar at the bottom shows when there are unsaved changes. Saved jig passwords are never
+  shown: leave the password empty to keep it, or type a new one. A jig whose IP address
+  changes needs its password typed again.
+- In the server-rendered pages (link at the bottom of every page): the rules in force, and
+  `config.json` as text.
+
+Either way the settings are checked before saving and nothing is saved if one is wrong (the
+page says why). The previous file is kept as `config.json.bak`. Warnings, PASS/FAIL and
+`failure_gap_hours` apply as soon as you save; jigs and the sync interval after a restart.
+Host, port, database and file locations are only in `config.json`.
 
 Settings can only be saved from the computer running the app. Other computers on the
-network (with `"host": "0.0.0.0"`) see the page read-only.
+network (with `"host": "0.0.0.0"`) see them read-only.
 
 ## Configuration (`config.json`)
 
@@ -176,3 +184,22 @@ pytest
 Tests use real activity files in `tests/fixtures` and a fake jig folder, so they need no
 network. Columns are matched by header name, so reordered or extra columns in a jig's
 files still import correctly.
+
+### React UI (in progress)
+
+`web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
+design system (neutral theme): the latest-tests list (`/`), the test detail page
+(`/test/<id>`: warnings, Copy for IFS, the wing's history, failures/replacements and a
+voltage chart), Repeat wings (`/wings?min=3`) and Settings (`/settings`). It reads the same data as the Flask
+pages through `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings`,
+`POST /api/sync` and `GET`/`POST /api/settings`. Needs Node.js 20+.
+
+```bash
+npm install
+.venv/bin/python app.py       # Flask on :5000, in one terminal
+npm run dev                   # React UI on :5173, in another; /api goes to Flask
+npm run typecheck             # TypeScript check
+npm run build                 # production bundle in dist/
+```
+
+Agent guidance for working on it is in `AGENTS.md`.

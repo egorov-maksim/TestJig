@@ -123,14 +123,19 @@ def create_app(config=None, start_scheduler=True, config_path=None):
         """Wings ranked by how many failures/replacements they have had."""
         minimum = max(request.args.get("min", 2, type=int), 1)  # not a number: 2; below 1: 1
         page = max(request.args.get("page", 1, type=int), 1)
+        found, last_rows, has_more = ranked_wings(minimum, page)
+        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
+                               page=page, has_more=has_more)
+
+    def ranked_wings(minimum, page):
+        """One page of wings with ``minimum`` or more failures/replacements, most first."""
         found = [w for w in episodes.summarize_wings(models.all_test_stubs(db()), live["gap_hours"])
                  if w["count"] >= minimum]
         found.sort(key=lambda w: (w["count"], w["last"]), reverse=True)
         has_more = len(found) > page * PAGE_SIZE
         found = found[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         last_rows = models.tests_by_ids(db(), [w["last_id"] for w in found])
-        return render_template("wings.html", wings=found, last_rows=last_rows, minimum=minimum,
-                               page=page, has_more=has_more)
+        return found, last_rows, has_more
 
     @app.route("/test/<int:test_id>")
     def detail(test_id):
@@ -143,6 +148,138 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             history=models.history(db(), row["serial_no"]),
             ifs=report.ifs_report(row),
         )
+
+    def jig_status_json():
+        status = models.get_sync_status(db())
+        out = []
+        for j in cfg["jigs"]:
+            st = status.get(j["host"])
+            out.append({
+                "name": j["name"],
+                "host": j["host"],
+                "last_success": st["last_success"] if st else None,
+                "last_error": st["last_error"] if st else None,
+            })
+        return out
+
+    def test_json(r):
+        """One test as the React UI (web/) reads it."""
+        verdict = report.is_pass(r, cfg.get("pass_requires", report.APPROVAL_COLUMNS))
+        return {
+            "id": r["id"],
+            "serial_no": r["serial_no"],
+            "test_timestamp": r["test_timestamp"],
+            "product": r["product"],
+            "firmware_version": (r["firmware_version"] or "").strip() or None,
+            "mac_address": r["mac_address"],
+            "lqi": r["lqi"],
+            "battery_voltage": r["battery_voltage"],
+            "return_voltage": r["return_voltage"],
+            "battery_capacity": r["battery_capacity"],
+            "jig": jig_names.get(r["source_ip"], r["source_ip"]),
+            "result": None if verdict is None else ("pass" if verdict else "fail"),
+            "warnings": [{"level": w.level, "code": w.code, "message": w.message}
+                         for w in warnings_for(r)],
+        }
+
+    def analysis_json(serial, current_id):
+        """Failures/replacements and voltage points of one wing (what _history.html shows)."""
+        an = analysis_for(serial)
+        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
+        episodes_out, points = [], []
+        for ep in an.episodes:
+            verdict = report.is_pass(ep.last, required)
+            episodes_out.append({
+                "number": ep.number,
+                "start": ep.start,
+                "end": ep.end,
+                "test_count": len(ep.tests),
+                "last_id": ep.last["id"],
+                "last_result": None if verdict is None else ("pass" if verdict else "fail"),
+                "gap_days": ep.gap_days,
+                "issues": sorted(ep.issues),
+                "includes_current": any(t["id"] == current_id for t in ep.tests),
+            })
+            for t in ep.tests:
+                points.append({
+                    "id": t["id"],
+                    "test_timestamp": t["test_timestamp"],
+                    "episode": ep.number,
+                    "battery_voltage": t["battery_voltage"],
+                    "battery_level": charts._level(t["battery_voltage"], live["warnings"]["battery_voltage"]),
+                    "return_voltage": t["return_voltage"],
+                    "return_level": charts._level(t["return_voltage"], live["warnings"]["return_voltage"]),
+                })
+        return {
+            "count": an.count,
+            "span_days": an.span_days,
+            "avg_interval_days": an.avg_interval_days,
+            "episodes": episodes_out,
+            "points": points,
+            "limits": {c: live["warnings"][c] for c in ("battery_voltage", "return_voltage")},
+        }
+
+    @app.get("/api/tests")
+    def api_tests():
+        """The home page's list as JSON (used by the React UI in web/)."""
+        q = request.args.get("q", "").strip()
+        page = max(request.args.get("page", 1, type=int), 1)
+        rows, has_more = models.list_tests(db(), q, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+        preload([r["serial_no"] for r in rows])
+        return {
+            "q": q,
+            "page": page,
+            "has_more": has_more,
+            "tests": [test_json(r) for r in rows],
+            "jigs": jig_status_json(),
+            "interval_seconds": cfg["sync_interval_seconds"],
+        }
+
+    @app.get("/api/tests/<int:test_id>")
+    def api_test(test_id):
+        """The detail page as JSON: the test, its IFS report, the wing's history and analysis."""
+        row = models.get_test(db(), test_id)
+        if row is None:
+            return {"error": "No test with that id."}, 404
+        history = models.history(db(), row["serial_no"])
+        return {
+            "test": test_json(row),
+            "ifs_report": report.ifs_report(row),
+            "fields": [[name, value] for name, value in models.fields(row)],
+            "history": [test_json(h) for h in history],
+            "analysis": analysis_json(row["serial_no"], row["id"]) if len(history) >= 2 else None,
+        }
+
+    @app.get("/api/wings")
+    def api_wings():
+        """The Repeat wings page as JSON (same ``min`` and ``page`` rules as /wings)."""
+        minimum = max(request.args.get("min", 2, type=int), 1)
+        page = max(request.args.get("page", 1, type=int), 1)
+        found, last_rows, has_more = ranked_wings(minimum, page)
+        required = cfg.get("pass_requires", report.APPROVAL_COLUMNS)
+        wings_out = []
+        for w in found:
+            verdict = report.is_pass(last_rows[w["last_id"]], required)
+            wings_out.append({**w, "last_result": None if verdict is None else ("pass" if verdict else "fail")})
+        return {
+            "min": minimum,
+            "page": page,
+            "has_more": has_more,
+            "gap_hours": live["gap_hours"],
+            "wings": wings_out,
+        }
+
+    @app.post("/api/sync")
+    def api_sync():
+        """Sync both jigs now. 409 if a sync is already running."""
+        results = sync.sync_all(cfg)
+        if results is None:
+            return {"error": "A sync is already running."}, 409
+        return {
+            "new_tests": sum(r for r in results.values() if isinstance(r, int)),
+            "errors": {jig_names.get(h, h): r for h, r in results.items() if isinstance(r, str)},
+            "jigs": jig_status_json(),
+        }
 
     @app.post("/sync")
     def sync_now():
@@ -165,10 +302,26 @@ def create_app(config=None, start_scheduler=True, config_path=None):
         origin = request.headers.get("Origin") or request.headers.get("Referer")
         return not origin or urlparse(origin).netloc == request.host
 
+    def is_local():
+        return request.remote_addr in ("127.0.0.1", "::1")
+
+    def apply_settings(text):
+        """Validate and save ``text`` as config.json, then use the live settings at once.
+
+        Returns the restart-only keys that changed. Raises ValueError, saving nothing, when
+        the text is not valid settings.
+        """
+        new = config_file.save_text(settings_file, text)
+        for key in LIVE_KEYS:
+            cfg[key] = new[key]
+        live["warnings"], live["gap_hours"] = new["warnings"], new["failure_gap_hours"]
+        g.pop("analyses", None)
+        return [k for k in RESTART_KEYS if new.get(k) != cfg.get(k)]
+
     def render_settings(text, error=None, status=200):
         return render_template("settings.html", text=text, error=error, rules=live["warnings"],
                                path=settings_file, exists=settings_file.exists(),
-                               editable=request.remote_addr in ("127.0.0.1", "::1")), status
+                               editable=is_local()), status
 
     @app.route("/settings")
     def settings():
@@ -181,18 +334,49 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             abort(403)
         text = request.form.get("config", "")
         try:
-            new = config_file.save_text(settings_file, text)
+            changed = apply_settings(text)
         except ValueError as e:
             return render_settings(text, error=str(e), status=400)
+        flash("Settings saved. Warnings, PASS/FAIL and failure grouping use them now.", "success")
+        if changed:
+            flash("Restart the app to apply the change to: " + ", ".join(changed) + ".", "warning")
+        return redirect(url_for("settings"))
+
+    def settings_json():
+        return {
+            "settings": config_file.form_settings(settings_file),
+            "path": str(settings_file),
+            "exists": settings_file.exists(),
+            "editable": is_local(),
+        }
+
+    def apply_form(changes):
+        """Like apply_settings, from the Settings page's form fields."""
+        new = config_file.save_form(settings_file, changes)
         for key in LIVE_KEYS:
             cfg[key] = new[key]
         live["warnings"], live["gap_hours"] = new["warnings"], new["failure_gap_hours"]
         g.pop("analyses", None)
-        flash("Settings saved. Warnings, PASS/FAIL and failure grouping use them now.", "success")
-        changed = [k for k in RESTART_KEYS if new.get(k) != cfg.get(k)]
-        if changed:
-            flash("Restart the app to apply the change to: " + ", ".join(changed) + ".", "warning")
-        return redirect(url_for("settings"))
+        return [k for k in RESTART_KEYS if new.get(k) != cfg.get(k)]
+
+    @app.get("/api/settings")
+    def api_settings():
+        """The settings the React Settings page edits (jig passwords hidden)."""
+        return settings_json()
+
+    @app.post("/api/settings")
+    def api_save_settings():
+        """Save ``{"settings": {...}}`` (any of config.FORM_KEYS). 400 with the reason when not valid."""
+        if not can_save():
+            return {"error": "Settings can only be changed on the computer running the app."}, 403
+        changes = (request.get_json(silent=True) or {}).get("settings")
+        if not isinstance(changes, dict):
+            return {"error": 'Send {"settings": {...}}.'}, 400
+        try:
+            changed = apply_form(changes)
+        except ValueError as e:
+            return {"error": str(e)}, 400
+        return {**settings_json(), "restart_needed": changed}
 
     @app.errorhandler(404)
     def not_found(_e):

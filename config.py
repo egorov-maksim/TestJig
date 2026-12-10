@@ -215,8 +215,8 @@ def save_text(path, text):
             saved = next((j for j in old_jigs if isinstance(j, dict)
                           and j.get("host") == jig.get("host") and "password" in j), None)
             if saved is None:
-                raise ValueError(f"Jig {jig.get('name') or jig.get('host')!r}: type its password "
-                                 f"(no saved password for host {jig.get('host')!r}).")
+                raise ValueError(f"{jig.get('name') or jig.get('host')}: its IP address is new "
+                                 f"({jig.get('host')}), so type its password again.")
             jig["password"] = saved["password"]
 
     tmp = path.with_name(path.name + ".tmp")
@@ -230,3 +230,54 @@ def save_text(path, text):
         shutil.copy2(path, path.with_name(path.name + ".bak"))
     os.replace(tmp, path)
     return cfg
+
+
+# Settings the Settings page edits as form fields. The rest (host, port, database, remote_dir,
+# file_pattern) stay in config.json.
+FORM_KEYS = ("warnings", "failure_gap_hours", "pass_requires", "sync_interval_seconds", "jigs")
+
+
+def form_settings(path):
+    """The form-editable settings in force, every rule spelled out, jig passwords hidden."""
+    path = Path(path)
+    cfg = load_config(path)
+    data = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            data = {}
+    jigs = []
+    for jig in data.get("jigs", []) if isinstance(data, dict) and isinstance(data.get("jigs"), list) else []:
+        if isinstance(jig, dict):
+            jig = dict(jig)
+            jig["password"] = PASSWORD_MASK if jig.get("password") else ""
+            jigs.append(jig)
+    return {
+        "warnings": cfg["warnings"],
+        "failure_gap_hours": cfg["failure_gap_hours"],
+        "pass_requires": cfg["pass_requires"],
+        "sync_interval_seconds": cfg["sync_interval_seconds"],
+        "jigs": jigs,
+    }
+
+
+def save_form(path, changes):
+    """Merge form changes into config.json and save it like ``save_text`` (same checks, same .bak).
+
+    Only ``FORM_KEYS`` may change; every other setting in the file is kept as it is.
+    """
+    if not isinstance(changes, dict):
+        raise ValueError("The settings must be an object.")
+    unknown = sorted(set(changes) - set(FORM_KEYS))
+    if unknown:
+        raise ValueError(f"These settings cannot be changed here: {unknown}")
+    path = Path(path)
+    data = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            raise ValueError("config.json is not valid JSON; fix it in the file first.") from None
+    data.update(changes)
+    return save_text(path, json.dumps(data))

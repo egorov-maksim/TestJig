@@ -16,3 +16,7 @@ config.json.tmp
 
 # Release zips built for copying to the laptop
 *.zip
+
+# Node
+node_modules/
+dist/
