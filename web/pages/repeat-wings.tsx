@@ -1,7 +1,7 @@
 // Built from the Astryx `table-page` template (Copyright (c) Meta Platforms, Inc. and affiliates).
 
 /**
- * Repeat wings: wings ranked by how many failures/replacements they have had.
+ * Frequently repaired or tested wings: wings ranked by how many failures/replacements they have had.
  *
  * The data comes from the Flask app's `/api/wings` (app.py), which ranks the
  * same way as the server-rendered /wings page: most failures/replacements
@@ -202,7 +202,7 @@ export default function RepeatWingsPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    document.title = 'Repeat wings – SmartWing Tests';
+    document.title = 'Frequently repaired or tested wings – SmartWing Tests';
   }, []);
 
   useEffect(() => {
@@ -261,7 +261,7 @@ export default function RepeatWingsPage() {
   if (data == null && error != null) {
     body = (
       <EmptyState
-        title="Could not load repeat wings"
+        title="Could not load the list of wings"
         description={`${error} Check that the SmartWing app (app.py) is running.`}
         actions={<Button label="Try again" variant="secondary" onClick={reload} />}
       />
@@ -269,13 +269,13 @@ export default function RepeatWingsPage() {
   } else if (data == null) {
     body = (
       <HStack hAlign="center" padding={8}>
-        <Spinner label="Loading repeat wings" />
+        <Spinner label="Loading wings" />
       </HStack>
     );
   } else if (visible.length === 0) {
     body = (
       <EmptyState
-        title="No repeat wings"
+        title="No frequently repaired or tested wings"
         description={`No wings with ${data.min} or more failures/replacements.`}
         actions={
           data.min > DEFAULT_MIN ? (
@@ -329,7 +329,7 @@ export default function RepeatWingsPage() {
             <VStack gap={2}>
               <HStack gap={3} vAlign="center">
                 <StackItem size="fill">
-                  <Heading level={1}>Repeat wings</Heading>
+                  <Heading level={1}>Frequently repaired or tested wings</Heading>
                 </StackItem>
                 {isLoading && data != null && <Spinner label="Refreshing" size="sm" />}
               </HStack>

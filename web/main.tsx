@@ -16,7 +16,7 @@ import TestDetailPage from './pages/test-detail';
 // Pages, chosen by path; links between them are ordinary page loads.
 //   /             latest tests
 //   /test/<id>    one test
-//   /wings        repeat wings (?min=&page=)
+//   /wings        frequently repaired or tested wings (?min=&page=); linked below the latest tests
 //   /settings     warning rules and config.json
 const path = window.location.pathname;
 const isWings = /^\/wings\/?$/.test(path);
@@ -40,7 +40,6 @@ const nav = (
     startContent={
       <>
         <TopNavItem label="Latest tests" href="/" isSelected={path === '/'} />
-        <TopNavItem label="Repeat wings" href="/wings" isSelected={isWings} />
         <TopNavItem label="Settings" href="/settings" isSelected={isSettings} />
       </>
     }

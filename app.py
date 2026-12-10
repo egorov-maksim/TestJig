@@ -252,7 +252,7 @@ def create_app(config=None, start_scheduler=True, config_path=None):
 
     @app.get("/api/wings")
     def api_wings():
-        """The Repeat wings page as JSON (same ``min`` and ``page`` rules as /wings)."""
+        """The frequently repaired or tested wings page as JSON (same ``min`` and ``page`` rules as /wings)."""
         minimum = max(request.args.get("min", 2, type=int), 1)
         page = max(request.args.get("page", 1, type=int), 1)
         found, last_rows, has_more = ranked_wings(minimum, page)

@@ -214,7 +214,7 @@ files still import correctly.
 `web/` holds a new UI built with the [Astryx](https://www.npmjs.com/package/@astryxdesign/core)
 design system (neutral theme): the latest-tests list (`/`), the test detail page
 (`/test/<id>`: warnings, Copy for IFS, the wing's history, failures/replacements and a
-voltage chart), Repeat wings (`/wings?min=3`) and Settings (`/settings`). It reads the same data as the Flask
+voltage chart), the frequently repaired or tested wings (`/wings?min=3`, linked below the latest tests) and Settings (`/settings`). It reads the same data as the Flask
 pages through `GET /api/tests`, `GET /api/tests/<id>`, `GET /api/wings`,
 `POST /api/sync` and `GET`/`POST /api/settings`. Needs Node.js 20+.
 

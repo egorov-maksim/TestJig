@@ -104,7 +104,7 @@ export interface TestDetailResponse {
   analysis: Analysis | null;
 }
 
-/** One wing on the Repeat wings page (/api/wings). */
+/** One wing on the frequently repaired or tested wings page (/api/wings). */
 export interface WingRow extends Record<string, unknown> {
   serial_no: string;
   /** Failures/replacements: groups of tests within gap_hours of each other. */

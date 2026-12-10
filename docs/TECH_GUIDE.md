@@ -43,7 +43,7 @@ Red = act now, amber = check.
 
 Limits can be changed or switched off (`null`) under `warnings` in `config.json`. Restart (stop.bat, then start) after editing.
 
-## 5. History and repeat wings (new)
+## 5. History and frequently repaired or tested wings (new)
 
 - **Failure/replacement:** tests of one wing less than 12 hours apart count as one; a longer gap starts a new one (`failure_gap_hours`).
 - At the bottom of a test page, expand **History** to see the failures/replacements table and the battery/return voltage graph (dashed lines = limits, coloured dots = breaches). It is collapsed by default so COPY FOR IFS stays first.

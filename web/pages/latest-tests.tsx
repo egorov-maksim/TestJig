@@ -625,6 +625,10 @@ export default function LatestTestsPage() {
                   )}
                 </HStack>
               )}
+
+              <Text size="sm" color="secondary">
+                <Link href="/wings">List of frequently repaired or tested wings</Link>
+              </Text>
             </VStack>
           </VStack>
         </LayoutContent>
