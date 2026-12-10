@@ -2,13 +2,10 @@
   "name": "testjig",
   "version": "1.0.0",
   "description": "A small web app that replaces the FileZilla + Excel-macro workflow for looking up SmartWing test results. It pulls the daily activity files from both test jigs every 15 seconds, stores every test in SQLite, and lets technicians find a wing and copy the formatted report straight into an IFS work order.",
-  "main": "index.js",
-  "directories": {
-    "doc": "docs",
-    "test": "tests"
-  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "repository": {
     "type": "git",
@@ -25,9 +22,11 @@
   "dependencies": {
     "@astryxdesign/core": "^0.7.22",
     "@astryxdesign/theme-neutral": "^0.7.22",
+    "@heroicons/react": "^2.2.0",
     "@stylexjs/stylex": "^0.19.2"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "^0.7.22"
+    "@astryxdesign/cli": "^0.7.22",
+    "vite": "^8.4.2"
   }
 }
