@@ -14,7 +14,5 @@ services:
     volumes:
       - ./data:/data
     environment:
-      # Who may save on the Settings page (there is no login). A browser on this computer
-      # comes from Docker's own network: 172.16.0.0/12, or 192.168.65.0/24 on Docker Desktop.
-      # Add the technicians' PCs (for example 10.31.146.0/24), or "any" for everyone.
-      SMARTWING_SETTINGS_FROM: "172.16.0.0/12,192.168.65.0/24"
+      # Password the Settings page asks for when saving (there is no login).
+      SMARTWING_SETTINGS_PASSWORD: "observer"

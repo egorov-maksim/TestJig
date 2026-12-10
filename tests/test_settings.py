@@ -38,35 +38,47 @@ def test_save_keeps_a_backup(setup):
     client, path = setup
     form = client.get("/api/settings").get_json()["settings"]
     form["failure_gap_hours"] = 6
-    assert client.post("/api/settings", json={"settings": form}).status_code == 200
+    assert client.post("/api/settings", json={"settings": form, "password": "observer"}).status_code == 200
     assert (path.parent / "config.json.bak").exists()
     assert json.loads(path.read_text())["failure_gap_hours"] == 6
 
 
-def test_only_this_computer_and_this_site_can_save(setup):
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch):
+    import app
+    monkeypatch.setattr(app.time, "sleep", lambda _s: None)
+
+
+def test_saving_needs_the_password(setup):
     client, path = setup
-    body = {"settings": {"failure_gap_hours": 6}}
-    assert client.post("/api/settings", json=body, environ_base={"REMOTE_ADDR": "10.0.0.5"}).status_code == 403
-    assert client.post("/api/settings", json=body, headers={"Origin": "http://evil.example"}).status_code == 403
+    for body in ({"settings": {"failure_gap_hours": 6}},
+                 {"settings": {"failure_gap_hours": 6}, "password": "wrong"},
+                 {"settings": {"failure_gap_hours": 6}, "password": 1234}):
+        r = client.post("/api/settings", json=body)
+        assert r.status_code == 401 and r.get_json()["code"] == "wrong_password", body
+    assert json.loads(path.read_text()).get("failure_gap_hours") is None
+    ok = client.post("/api/settings", json={"settings": {"failure_gap_hours": 6}, "password": "observer"},
+                     environ_base={"REMOTE_ADDR": "10.31.146.40"})   # any PC that knows it
+    assert ok.status_code == 200
+    assert json.loads(path.read_text())["failure_gap_hours"] == 6
+
+
+def test_only_this_site_can_save(setup):
+    client, path = setup
+    r = client.post("/api/settings", json={"settings": {"failure_gap_hours": 6}, "password": "observer"},
+                    headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
     assert json.loads(path.read_text()).get("failure_gap_hours") is None
 
 
-@pytest.mark.parametrize("allowed, addr, ok", [
-    ("172.16.0.0/12", "172.18.0.1", True),     # Docker's bridge: the browser on the same computer
-    ("172.16.0.0/12", "10.0.0.5", False),
-    ("10.0.0.5, 10.0.0.6", "10.0.0.6", True),
-    ("any", "192.168.1.20", True),
-    ("", "10.0.0.5", False),
-])
-def test_settings_from_widens_who_can_save(cfg, tmp_path, monkeypatch, allowed, addr, ok):
-    monkeypatch.setenv("SMARTWING_SETTINGS_FROM", allowed)
+def test_password_can_be_changed(cfg, tmp_path, monkeypatch):
+    monkeypatch.setenv("SMARTWING_SETTINGS_PASSWORD", "s3cret")
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"database": cfg["database"]}))
     client = create_app(cfg, start_scheduler=False, config_path=path).test_client()
-    r = client.post("/api/settings", json={"settings": {"failure_gap_hours": 6}},
-                    environ_base={"REMOTE_ADDR": addr})
-    assert (r.status_code == 200) is ok, r.get_json()
-    assert client.get("/api/settings", environ_base={"REMOTE_ADDR": addr}).get_json()["editable"] is ok
+    body = {"settings": {"failure_gap_hours": 6}}
+    assert client.post("/api/settings", json={**body, "password": "observer"}).status_code == 401
+    assert client.post("/api/settings", json={**body, "password": "s3cret"}).status_code == 200
 
 
 def test_missing_file_is_created_on_first_save(cfg, tmp_path):
@@ -74,7 +86,7 @@ def test_missing_file_is_created_on_first_save(cfg, tmp_path):
     client = create_app(cfg, start_scheduler=False, config_path=path).test_client()
     data = client.get("/api/settings").get_json()
     assert data["exists"] is False
-    r = client.post("/api/settings", json={"settings": {"failure_gap_hours": 6}})
+    r = client.post("/api/settings", json={"settings": {"failure_gap_hours": 6}, "password": "observer"})
     assert r.status_code == 200 and path.exists()
 
 
@@ -97,7 +109,7 @@ def test_api_settings_form_save_round_trip(setup):
     form["warnings"]["humidity_above"] = None
     form["sync_interval_seconds"] = 30
     form["jigs"][0]["name"] = "Workshop jig"
-    r = client.post("/api/settings", json={"settings": form})
+    r = client.post("/api/settings", json={"settings": form, "password": "observer"})
     data = r.get_json()
     assert r.status_code == 200, data
     assert data["settings"]["warnings"]["return_voltage"]["amber_below"] == 14.2
@@ -111,14 +123,11 @@ def test_api_settings_form_save_round_trip(setup):
 def test_api_settings_rejects_bad_and_remote(setup):
     client, path = setup
     before = path.read_text()
-    r = client.post("/api/settings", json={"settings": {"warnings": {"humidity_above": "high"}}})
+    r = client.post("/api/settings", json={"settings": {"warnings": {"humidity_above": "high"}}, "password": "observer"})
     assert r.status_code == 400 and "humidity_above" in r.get_json()["error"]
-    r = client.post("/api/settings", json={"settings": {"database": "x.db"}})
+    r = client.post("/api/settings", json={"settings": {"database": "x.db"}, "password": "observer"})
     assert r.status_code == 400 and "cannot be changed here" in r.get_json()["error"]
-    r = client.post("/api/settings", json={"settings": {"jigs": [{"name": "New", "host": "10.9.9.9", "password": "********"}]}})
+    r = client.post("/api/settings", json={"settings": {"jigs": [{"name": "New", "host": "10.9.9.9", "password": "********"}]}, "password": "observer"})
     assert r.status_code == 400 and "type its password again" in r.get_json()["error"]
-    assert client.post("/api/settings", json={}).status_code == 400
-    r = client.post("/api/settings", json={"settings": {}}, environ_base={"REMOTE_ADDR": "10.0.0.5"})
-    assert r.status_code == 403
-    assert client.get("/api/settings", environ_base={"REMOTE_ADDR": "10.0.0.5"}).get_json()["editable"] is False
+    assert client.post("/api/settings", json={"password": "observer"}).status_code == 400
     assert path.read_text() == before

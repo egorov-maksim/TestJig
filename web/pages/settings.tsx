@@ -30,6 +30,7 @@ import {Heading, Text} from '@astryxdesign/core/Text';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {CheckboxList, CheckboxListItem} from '@astryxdesign/core/CheckboxList';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
@@ -40,7 +41,7 @@ import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 
-import {PASSWORD_MASK, fetchSettings, saveSettings} from '../api';
+import {PASSWORD_MASK, WrongPasswordError, fetchSettings, saveSettings} from '../api';
 import type {FormSettings, JigSettings, SettingsResponse, VoltageLimits, WarningRules} from '../api';
 
 // ============= FIELDS =============
@@ -340,13 +341,29 @@ export default function SettingsPage() {
     setSavedNote(null);
   };
 
+  // Saving asks for the settings password each time (there is no login).
+  const [isAskingPassword, setIsAskingPassword] = useState(false);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const askPassword = () => {
+    setPassword('');
+    setPasswordError(null);
+    setIsAskingPassword(true);
+  };
+
   const save = async () => {
     if (form == null) {
       return;
     }
+    if (password === '') {
+      setPasswordError('Type the settings password.');
+      return;
+    }
     setIsSaving(true);
     try {
-      const saved = await saveSettings(form);
+      const saved = await saveSettings(form, password);
+      setIsAskingPassword(false);
       setLoaded(saved);
       setForm(saved.settings);
       setSaveError(null);
@@ -357,7 +374,13 @@ export default function SettingsPage() {
           : 'Saved. Warnings, PASS/FAIL and failure grouping use the new settings now.',
       );
     } catch (e) {
-      setSaveError((e as Error).message);
+      if (e instanceof WrongPasswordError) {
+        setPasswordError('Wrong password. Try again.');
+        setPassword('');
+      } else {
+        setIsAskingPassword(false);
+        setSaveError((e as Error).message);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -408,14 +431,6 @@ export default function SettingsPage() {
       content={
         <LayoutContent role="main" padding={4}>
           <VStack gap={4}>
-            {isReadOnly && (
-              <Banner
-                status="info"
-                title="Read-only here"
-                description="Settings can only be changed on the computer running the app."
-                collapsible={false}
-              />
-            )}
             {restartNeeded.length > 0 && (
               <Banner
                 status="warning"
@@ -728,9 +743,50 @@ export default function SettingsPage() {
                     setSaveError(null);
                   }}
                 />
-                <Button label="Save" variant="primary" isDisabled={!isChanged} isLoading={isSaving} onClick={save} />
+                <Button label="Save" variant="primary" isDisabled={!isChanged} onClick={askPassword} />
               </HStack>
             </VStack>
+            <Dialog isOpen={isAskingPassword} onOpenChange={setIsAskingPassword} width={420} purpose="form">
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  void save();
+                }}>
+                <Layout
+                  header={
+                    <DialogHeader
+                      title="Enter the settings password"
+                      subtitle="Saving changes the warnings and jigs for everyone using the app."
+                      onOpenChange={setIsAskingPassword}
+                    />
+                  }
+                  content={
+                    <LayoutContent>
+                      <TextInput
+                        label="Password"
+                        type="password"
+                        value={password}
+                        onChange={v => {
+                          setPassword(v);
+                          setPasswordError(null);
+                        }}
+                        status={passwordError != null ? {type: 'error', message: passwordError} : undefined}
+                        autoComplete="current-password"
+                        hasAutoFocus
+                      />
+                    </LayoutContent>
+                  }
+                  footer={
+                    <LayoutFooter>
+                      <HStack gap={2} hAlign="end">
+                        <Button label="Cancel" variant="secondary" onClick={() => setIsAskingPassword(false)} />
+                        <Button label="Save settings" variant="primary" type="submit" isLoading={isSaving} />
+                      </HStack>
+                    </LayoutFooter>
+                  }
+                />
+              </form>
+            </Dialog>
           </LayoutFooter>
         )
       }

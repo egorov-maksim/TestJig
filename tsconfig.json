@@ -11,5 +11,5 @@
     "allowJs": true,
     "types": ["vite/client"]
   },
-  "include": ["web", "astryx-themes.js"]
+  "include": ["web", "astryx-themes.js", "src/themes/smartwing/smartwing.variants.d.ts"]
 }

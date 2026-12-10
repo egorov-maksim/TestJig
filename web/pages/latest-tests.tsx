@@ -361,12 +361,42 @@ function JigStatusValue({jig}: {jig: JigStatus}) {
 
 // ============= PAGE =============
 
+/** Search, page and filter live in the URL (?q=&page=&failed=1), so going back from a test
+ * returns to the same view. */
+function initialView(): {q: string; page: number; scope: Scope} {
+  const params = new URLSearchParams(window.location.search);
+  const page = Number(params.get('page'));
+  return {
+    q: params.get('q') ?? '',
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+    scope: params.get('failed') === '1' ? 'fail' : 'all',
+  };
+}
+
 export default function LatestTestsPage() {
   const showToast = useToast();
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState(''); // the query actually sent
-  const [page, setPage] = useState(1);
-  const [scope, setScope] = useState<Scope>('all');
+  const [initial] = useState(initialView);
+  const [query, setQuery] = useState(initial.q);
+  const [search, setSearch] = useState(initial.q); // the query actually sent
+  const [page, setPage] = useState(initial.page);
+  const [scope, setScope] = useState<Scope>(initial.scope);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (search) {
+      params.set('q', search);
+    }
+    if (page > 1) {
+      params.set('page', String(page));
+    }
+    if (scope === 'fail') {
+      params.set('failed', '1');
+    }
+    const url = params.size > 0 ? `/?${params}` : '/';
+    if (url !== window.location.pathname + window.location.search) {
+      window.history.replaceState(null, '', url);
+    }
+  }, [search, page, scope]);
   const [data, setData] = useState<TestsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -374,12 +404,15 @@ export default function LatestTestsPage() {
 
   // Debounce typing into one server search; a new search starts at page 1.
   useEffect(() => {
+    if (query.trim() === search) {
+      return; // nothing new to search (also when the page opens with ?q= from the URL)
+    }
     const timer = setTimeout(() => {
       setSearch(query.trim());
       setPage(1);
     }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, search]);
 
   useEffect(() => {
     let isCurrent = true;

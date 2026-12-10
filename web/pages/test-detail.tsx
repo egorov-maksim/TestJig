@@ -79,6 +79,33 @@ function Bullet() {
   );
 }
 
+// ─── Back to the list ───────────────────────────────────────────────────────
+/** Return to the list the user came from (same search, page and filter); else open it fresh. */
+function goBackToList(e: {preventDefault: () => void}) {
+  try {
+    const from = new URL(document.referrer);
+    if (from.origin === window.location.origin && from.pathname === '/' && window.history.length > 1) {
+      e.preventDefault();
+      window.history.back();
+    }
+  } catch {
+    // no referrer: follow the link to the list
+  }
+}
+
+function BackToListButton({size = 'md'}: {size?: 'md' | 'lg'}) {
+  return (
+    <Button
+      label="Back to all tests"
+      variant="secondary"
+      size={size}
+      href="/"
+      onClick={goBackToList}
+      icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" xstyle={rtlStyles.mirror} />}
+    />
+  );
+}
+
 // ─── Page Header ────────────────────────────────────────────────────────────
 function PageHeader({test}: {test: TestRow}) {
   const facts = [
@@ -89,13 +116,10 @@ function PageHeader({test}: {test: TestRow}) {
   ].filter((f): f is string => Boolean(f));
   return (
     <LayoutHeader hasDivider padding={4}>
-      <VStack gap={0}>
-        <Link href="/" color="secondary">
-          <HStack gap={1} vAlign="center">
-            <Icon icon={ArrowLeftIcon} size="sm" color="inherit" xstyle={rtlStyles.mirror} />
-            Latest tests
-          </HStack>
-        </Link>
+      <VStack gap={3}>
+        <HStack>
+          <BackToListButton />
+        </HStack>
         <Heading level={1} maxLines={1}>
           {test.serial_no}
         </Heading>
@@ -197,7 +221,7 @@ function ReportSection({
           </StackItem>
           <Button
             label={copied ? 'Copied' : 'Copy for IFS'}
-            variant="primary"
+            variant="ifs"
             size="lg"
             icon={<Icon icon={copied ? CheckIcon : ClipboardDocumentIcon} size="sm" />}
             onClick={onCopy}
@@ -547,6 +571,10 @@ export default function TestDetailPage({testId}: {testId: number}) {
             )}
             {/* Narrow screens: the history follows the main column. */}
             {isNarrow && <Section>{historyList(2)}</Section>}
+            {/* The report is long: a second way back at the end, where the reader stops. */}
+            <HStack paddingBlock={4}>
+              <BackToListButton size="lg" />
+            </HStack>
           </VStack>
         </LayoutContent>
       }

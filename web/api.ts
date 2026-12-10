@@ -258,14 +258,21 @@ export function fetchSettings(): Promise<SettingsResponse> {
   return getJson('/api/settings');
 }
 
-/** Save the settings. Throws with the server's reason (a bad value, not allowed). */
-export async function saveSettings(settings: FormSettings): Promise<SettingsSaved> {
+/** Thrown by saveSettings when the settings password is wrong. */
+export class WrongPasswordError extends Error {}
+
+/** Save the settings with the settings password. Throws WrongPasswordError, or an Error with
+ * the server's reason (a bad value). */
+export async function saveSettings(settings: FormSettings, password: string): Promise<SettingsSaved> {
   const res = await fetch('/api/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({settings}),
+    body: JSON.stringify({settings, password}),
   });
   const body = await res.json().catch(() => null);
+  if (res.status === 401) {
+    throw new WrongPasswordError(body?.error ?? 'Wrong password.');
+  }
   if (!res.ok) {
     throw new Error(body?.error ?? `The server answered ${res.status}.`);
   }

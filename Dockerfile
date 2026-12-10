@@ -8,6 +8,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json vite.config.js astryx-themes.js ./
 COPY web ./web
+COPY src ./src
 RUN npm run build
 
 # 2. The Python app, serving the API and the built UI.

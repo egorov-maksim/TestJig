@@ -9,7 +9,7 @@
    docker compose up -d --build
    ```
    The first time this takes a few minutes.
-4. Open http://localhost:5000 → **Settings** → **Jigs**. Replace `CHANGE_ME` with each jig's username and password: Jig 1 `[name]`, Jig 2 `[name]`. Press **Save**, then run `docker compose restart`.
+4. Open http://localhost:5000 → **Settings** → **Jigs**. Replace `CHANGE_ME` with each jig's username and password: Jig 1 `[name]`, Jig 2 `[name]`. Press **Save**, type the settings password `observer`, then run `docker compose restart`.
 
 Updating later: download the ZIP again, extract it over the old folder, and run `docker compose up -d --build` again. The `data` folder (settings, passwords and all tests) is kept; back it up now and then.
 
@@ -19,7 +19,7 @@ Updating later: download the ZIP again, extract it over the old folder, and run 
 - **Stop:** `docker compose down`. **Start:** `docker compose up -d` (in the app folder).
 - **Problems:** `docker compose logs -f` shows live output; `data\smartwing.log` keeps it.
 - The top of **Latest tests** shows each jig's last sync (every 15 s). **Sync now** forces one. New tests appear on their own. Click a column heading to sort. A jig error means it is unreachable (check network/IP).
-- Settings can be saved only on this PC. To allow other PCs, add them to `SMARTWING_SETTINGS_FROM` in `compose.yaml` and run `docker compose up -d`.
+- **Settings** can be changed from any PC; **Save** asks for the settings password (`observer`).
 
 ## 3. Daily use
 
@@ -57,4 +57,4 @@ Limits can be changed or switched off on the **Settings** page; they apply at on
 
 - *Page won't open:* is Docker Desktop running? Run `docker compose ps` (should say `healthy`) and `docker compose logs`.
 - *Jig shows error:* ping the jig IP (10.31.146.130 / .132), check its password under **Settings → Jigs**.
-- *Settings are read-only:* you are on another PC; see "Settings can be saved only on this PC" above.
+- *Settings won't save:* check the password; the red message under Save says what is wrong.

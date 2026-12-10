@@ -6,6 +6,7 @@ import logging
 import logging.handlers
 import os
 import sys
+import time
 from datetime import datetime
 
 from urllib.parse import urlparse
@@ -14,7 +15,7 @@ from flask import Flask, g, request, send_from_directory
 
 import alerts
 import charts
-import ipaddress
+import hmac
 import episodes
 import models
 import report
@@ -34,16 +35,9 @@ LIVE_KEYS = ("warnings", "failure_gap_hours", "pass_requires")
 RESTART_KEYS = ("jigs", "sync_interval_seconds", "remote_dir", "file_pattern", "host", "port", "database")
 
 
-def settings_networks():
-    """Addresses that may change settings: SMARTWING_SETTINGS_FROM (comma-separated addresses or
-    networks such as 172.16.0.0/12; "any" for everyone), else this computer only."""
-    text = os.environ.get("SMARTWING_SETTINGS_FROM", "").strip()
-    if text.lower() == "any":
-        return [ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0")]
-    nets = [ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("::1/128")]
-    for part in filter(None, (p.strip() for p in text.split(","))):
-        nets.append(ipaddress.ip_network(part, strict=False))
-    return nets
+def settings_password():
+    """The password that saving settings asks for: $SMARTWING_SETTINGS_PASSWORD, else "observer"."""
+    return os.environ.get("SMARTWING_SETTINGS_PASSWORD") or "observer"
 
 
 def create_app(config=None, start_scheduler=True, config_path=None):
@@ -260,21 +254,8 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             "jigs": jig_status_json(),
         }
 
-    allowed = settings_networks()
-
-    def is_local():
-        """May this request change settings? There is no login, so by default only the computer
-        running the app may; SMARTWING_SETTINGS_FROM widens that (see README, Docker)."""
-        try:
-            addr = ipaddress.ip_address(request.remote_addr or "")
-        except ValueError:
-            return False
-        return any(addr in net for net in allowed)
-
-    def can_save():
-        """is_local, and only from this app's own pages, so another website cannot post a change."""
-        if not is_local():
-            return False
+    def same_site():
+        """Only from this app's own pages, so another website cannot post a change."""
         origin = request.headers.get("Origin") or request.headers.get("Referer")
         return not origin or urlparse(origin).netloc == request.host
 
@@ -283,7 +264,7 @@ def create_app(config=None, start_scheduler=True, config_path=None):
             "settings": config_file.form_settings(settings_file),
             "path": str(settings_file),
             "exists": settings_file.exists(),
-            "editable": is_local(),
+            "editable": True,   # anyone can open Settings; saving asks for the password
         }
 
     def apply_form(changes):
@@ -305,11 +286,18 @@ def create_app(config=None, start_scheduler=True, config_path=None):
 
     @app.post("/api/settings")
     def api_save_settings():
-        """Save ``{"settings": {...}}`` (any of config.FORM_KEYS). 400 with the reason when not valid."""
-        if not can_save():
-            return {"error": "Settings can only be changed on the computer running the app "
-                             "(or from the addresses in SMARTWING_SETTINGS_FROM)."}, 403
-        changes = (request.get_json(silent=True) or {}).get("settings")
+        """Save ``{"settings": {...}, "password": "..."}`` (settings: any of config.FORM_KEYS).
+
+        401 when the password is wrong, 400 with the reason when a value is not valid.
+        """
+        if not same_site():
+            return {"error": "Settings can only be changed from this app's own pages."}, 403
+        body = request.get_json(silent=True) or {}
+        given = body.get("password")
+        if not isinstance(given, str) or not hmac.compare_digest(given.encode(), settings_password().encode()):
+            time.sleep(0.5)  # slow down guessing
+            return {"error": "Wrong password.", "code": "wrong_password"}, 401
+        changes = body.get("settings")
         if not isinstance(changes, dict):
             return {"error": 'Send {"settings": {...}}.'}, 400
         try:

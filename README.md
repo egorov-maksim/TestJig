@@ -45,10 +45,9 @@ folder; delete nothing else to keep the data.
 
 The container restarts by itself after a crash or a reboot (`restart: unless-stopped`).
 
-**Who can change settings.** There is no login. Anyone who can open the page can read it,
-but only addresses in `SMARTWING_SETTINGS_FROM` (in `compose.yaml`) can save settings. The
-default allows the computer running Docker. Add the technicians' PCs (for example
-`10.31.146.0/24`) or use `any` on a trusted network.
+**Who can change settings.** There is no login: anyone who can open the page can read
+everything, and saving settings asks for a password (`observer`). Change it with
+`SMARTWING_SETTINGS_PASSWORD` in `compose.yaml`, then `docker compose up -d`.
 
 ## Using it
 
@@ -171,8 +170,7 @@ why). The previous file is kept as `config.json.bak`. Warnings, PASS/FAIL and
 `failure_gap_hours` apply as soon as you save; jigs and the sync interval after a restart.
 Host, port, database and file locations are only in `config.json`.
 
-Only addresses allowed by `SMARTWING_SETTINGS_FROM` can save (see Run it); others see the
-settings read-only.
+**Save** asks for the settings password (see Run it) every time.
 
 ## Configuration (`config.json`)
 
