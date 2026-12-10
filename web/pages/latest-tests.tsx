@@ -16,7 +16,7 @@
  * `useFlushEdges`; per-row detail is a hover card attached to the row.
  */
 
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 
 import {
   HStack,
@@ -30,7 +30,6 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {useHoverCard} from '@astryxdesign/core/HoverCard';
 import {useToast} from '@astryxdesign/core/Toast';
 import {Icon} from '@astryxdesign/core/Icon';
 import {Link} from '@astryxdesign/core/Link';
@@ -64,13 +63,12 @@ import {
   fetchTests,
   hhmm,
   day,
-  measurement,
   stamp,
   testUrl,
   worstLevel,
 } from '../api';
 import type {JigStatus, SyncResponse, TestRow, TestsResponse} from '../api';
-import {LevelDot, ResultLabel, WarningSummary} from '../components/status';
+import {ResultLabel, WarningSummary} from '../components/status';
 
 // ============= DATA =============
 
@@ -87,80 +85,12 @@ const SEARCH_DELAY_MS = 300;
 
 // ============= ROW DETAIL =============
 
-/**
- * The serial cell, plus a hover card on the whole row with the measurements
- * and warnings a technician checks before opening the full report. Attached
- * to the enclosing `<tr>` for the reasons the template explains: no
- * `rowComponent` on Table, and HoverCard's wrapper is invalid inside a row.
- */
+/** The serial, as a link to the test's report. */
 function SerialCell({test}: {test: TestRow}) {
-  const anchorRef = useRef<HTMLAnchorElement>(null);
-  const hoverCard = useHoverCard({
-    placement: 'below',
-    alignment: 'start',
-    label: `${test.serial_no} test details`,
-    focusTrigger: 'always',
-  });
-
-  const attach = hoverCard.ref;
-  const cardId = hoverCard.id;
-  useEffect(() => {
-    const row = anchorRef.current?.closest('tr');
-    if (row == null) {
-      return;
-    }
-    attach(row);
-    row.setAttribute('aria-describedby', cardId);
-    return () => {
-      attach(null);
-      row.removeAttribute('aria-describedby');
-    };
-  }, [attach, cardId]);
-
   return (
-    <>
-      <Link ref={anchorRef} href={testUrl(test.id)} weight="semibold">
-        {test.serial_no}
-      </Link>
-      {hoverCard.renderHoverCard(
-        <VStack gap={3} width={320}>
-          <Heading level={3} accessibilityLevel={2}>
-            {`${test.serial_no} · ${stamp(test.test_timestamp)}`}
-          </Heading>
-          <MetadataList label={{position: 'start'}}>
-            <MetadataListItem label="Product">
-              {test.product ?? '—'}
-            </MetadataListItem>
-            <MetadataListItem label="MAC address">
-              {test.mac_address ?? '—'}
-            </MetadataListItem>
-            <MetadataListItem label="LQI">{measurement(test.lqi)}</MetadataListItem>
-            <MetadataListItem label="Battery voltage">
-              {measurement(test.battery_voltage, ' V')}
-            </MetadataListItem>
-            <MetadataListItem label="Return voltage">
-              {measurement(test.return_voltage, ' V')}
-            </MetadataListItem>
-            <MetadataListItem label="Battery capacity">
-              {measurement(test.battery_capacity, '%')}
-            </MetadataListItem>
-          </MetadataList>
-          {test.warnings.length > 0 && (
-            <VStack gap={2}>
-              {test.warnings.map(w => (
-                <HStack key={w.code + w.message} gap={2} vAlign="start">
-                  <LevelDot level={w.level} />
-                  <Text>{w.message}</Text>
-                </HStack>
-              ))}
-            </VStack>
-          )}
-          <Link href={testUrl(test.id)} isStandalone>
-            Open report and history
-          </Link>
-        </VStack>,
-      )}
-    </>
+    <Link href={testUrl(test.id)} weight="semibold">
+      {test.serial_no}
+    </Link>
   );
 }
 

@@ -200,10 +200,6 @@ export function worstLevel(warnings: TestWarning[]): Level | null {
   return warnings.length > 0 ? 'amber' : null;
 }
 
-export function measurement(value: number | null, unit = ''): string {
-  return value == null ? '—' : `${value}${unit}`;
-}
-
 export const days = (n: number) => (n === 1 ? '1 day' : `${n} days`);
 
 // ============= SETTINGS =============
